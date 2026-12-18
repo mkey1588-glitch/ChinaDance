@@ -29,7 +29,7 @@ export interface PoseFigureProps {
   mirror?: boolean;
   /** Show subtle joint indicator dots. */
   showJoints?: boolean;
-  /** Optional joints to highlight in vermilion (e.g. scoring focus joints). */
+  /** Optional joints to highlight softly in warm cinnabar wash (e.g. scoring focus joints). */
   highlightJoints?: JointName[];
   className?: string;
 }
@@ -76,7 +76,7 @@ function projectPoint(p: Vec3, view: NonNullable<PoseFigureProps['view']>): Proj
 /**
  * Builds a smooth continuous calligraphic tapered silhouette along a multi-joint chain
  * (e.g., shoulder -> elbow -> wrist -> fingertip) using perpendicular normals and
- * quadratic Bezier curves across joints so limbs look slender, fluid, and human.
+ * quadratic Bezier curves across joints so limbs look slender, fluid, and poetic.
  */
 function buildOrganicChainPath(points: readonly SvgPt[], radii: readonly number[]): string {
   const n = points.length;
@@ -122,13 +122,13 @@ function buildOrganicChainPath(points: readonly SvgPt[], radii: readonly number[
 
   // Delicate tapered dancer fingertip / pointed toe cap
   const tip = points[n - 1];
-  const tipR = Math.max(0.65, radii[n - 1]);
+  const tipR = Math.max(0.6, radii[n - 1]);
   const prevTip = points[n - 2];
   const tdx = tip.x - prevTip.x;
   const tdy = tip.y - prevTip.y;
   const tlen = Math.hypot(tdx, tdy) || 1;
-  const tipCtrlX = tip.x + (tdx / tlen) * tipR * 1.9;
-  const tipCtrlY = tip.y + (tdy / tlen) * tipR * 1.9;
+  const tipCtrlX = tip.x + (tdx / tlen) * tipR * 2.1;
+  const tipCtrlY = tip.y + (tdy / tlen) * tipR * 2.1;
   parts.push(
     `Q ${fmt(tipCtrlX)} ${fmt(tipCtrlY)} ${fmt(rightSide[n - 1][0])} ${fmt(rightSide[n - 1][1])}`,
   );
@@ -146,8 +146,8 @@ function buildOrganicChainPath(points: readonly SvgPt[], radii: readonly number[
   const bdx = base.x - nextBase.x;
   const bdy = base.y - nextBase.y;
   const blen = Math.hypot(bdx, bdy) || 1;
-  const baseCtrlX = base.x + (bdx / blen) * baseR * 1.05;
-  const baseCtrlY = base.y + (bdy / blen) * baseR * 1.05;
+  const baseCtrlX = base.x + (bdx / blen) * baseR * 1.1;
+  const baseCtrlY = base.y + (bdy / blen) * baseR * 1.1;
   parts.push(
     `Q ${fmt(baseCtrlX)} ${fmt(baseCtrlY)} ${fmt(leftSide[0][0])} ${fmt(leftSide[0][1])} Z`,
   );
@@ -180,9 +180,10 @@ interface LayerDrawable {
 }
 
 /**
- * Pure SVG 2D Chinese ink-wash classical dancer figure (水墨丹青舞姿剪影)
- * computed directly from kinematics with slender calligraphic Bezier curves
- * and translucent layered gauze dance skirt.
+ * Pure SVG 2D Chinese ink-wash classical dancer illustration (宣纸青黛水墨舞韵图)
+ * computed directly from kinematics with slender luminous 墨韵 gradients, graceful
+ * classical hair chignon silhouette, flowing dual-layer watercolor gauze skirt,
+ * gossamer silk sleeve brushstrokes, and soft cinnabar ink-bloom focus glows.
  * ZERO Three.js dependency — safe for catalog cards, lesson blocks, and coach hubs.
  */
 export function PoseFigure({
@@ -202,10 +203,13 @@ export function PoseFigure({
   const resolvedMotion = motionProp ?? getMotion(motionId);
 
   const auraId = `wy-aura-${uid}`;
+  const headInkId = `wy-head-${uid}`;
   const tunicGradId = `wy-tunic-${uid}`;
   const skirtGradId = `wy-skirt-${uid}`;
   const veilGradId = `wy-veil-${uid}`;
   const limbInkId = `wy-limb-${uid}`;
+  const armInkId = `wy-arm-${uid}`;
+  const focusGlowId = `wy-glow-${uid}`;
 
   const figureData = useMemo(() => {
     let activePose: Pose = poseProp ?? {};
@@ -231,10 +235,11 @@ export function PoseFigure({
 
     const headCenter = transformOffset(transforms.head.rot, [0, 0.056, 0.005], transforms.head.pos);
     const headCrown = transformOffset(transforms.head.rot, HEAD_CROWN_LOCAL_OFFSET, transforms.head.pos);
-    // Classical high chignon bun positioned gracefully above/behind crown (never overlaps front of face!)
-    const hairBun = transformOffset(transforms.head.rot, [0, 0.145, -0.048], transforms.head.pos);
-    const hairpinTip = transformOffset(transforms.head.rot, [0.065, 0.175, -0.052], transforms.head.pos);
-    const hairRibbonEnd = transformOffset(transforms.head.rot, [0.032, 0.045, -0.14], transforms.head.pos);
+    // Classical high-mid chignon bun positioned gracefully above/behind crown
+    const hairBun = transformOffset(transforms.head.rot, [0, 0.146, -0.05], transforms.head.pos);
+    const hairpinTip = transformOffset(transforms.head.rot, [0.072, 0.182, -0.052], transforms.head.pos);
+    const hairpinEnd = transformOffset(transforms.head.rot, [-0.048, 0.122, -0.048], transforms.head.pos);
+    const hairRibbonEnd = transformOffset(transforms.head.rot, [0.036, 0.032, -0.145], transforms.head.pos);
     const lHandTip = transformOffset(transforms.lHand.rot, HAND_TIP_LOCAL_OFFSET, transforms.lHand.pos);
     const rHandTip = transformOffset(transforms.rHand.rot, HAND_TIP_LOCAL_OFFSET, transforms.rHand.pos);
     const floorCenter: Vec3 = [activeRoot.pos[0], 0, activeRoot.pos[2]];
@@ -244,6 +249,7 @@ export function PoseFigure({
       headCrown: projectPoint(headCrown, view),
       hairBun: projectPoint(hairBun, view),
       hairpinTip: projectPoint(hairpinTip, view),
+      hairpinEnd: projectPoint(hairpinEnd, view),
       hairRibbonEnd: projectPoint(hairRibbonEnd, view),
       neck: projectPoint(transforms.neck.pos, view),
       chest: projectPoint(transforms.chest.pos, view),
@@ -302,97 +308,112 @@ export function PoseFigure({
     ) as Record<keyof typeof pts, SvgPt>;
 
     const bodyDepth = m.pelvis.depth;
-    const limbOpacity = (d: number) => (d < bodyDepth - 0.08 ? 0.44 : 0.78);
+    const limbOpacity = (d: number) => (d < bodyDepth - 0.08 ? 0.42 : 0.74);
 
-    // Slender, elongated calligraphic classical dancer limb curves
+    // Slender, elongated calligraphic classical dancer limb strokes
     const layers: LayerDrawable[] = [
       {
         key: 'lLeg',
         depth: (m.lHip.depth + m.lKnee.depth + m.lAnkle.depth) / 3,
-        d: buildOrganicChainPath([m.lHip, m.lKnee, m.lAnkle, m.lFootIndex], [4.5, 2.9, 1.7, 0.95]),
+        d: buildOrganicChainPath([m.lHip, m.lKnee, m.lAnkle, m.lFootIndex], [4.1, 2.6, 1.5, 0.85]),
         fill: `url(#${limbInkId})`,
         opacity: limbOpacity((m.lHip.depth + m.lKnee.depth) * 0.5),
       },
       {
         key: 'rLeg',
         depth: (m.rHip.depth + m.rKnee.depth + m.rAnkle.depth) / 3,
-        d: buildOrganicChainPath([m.rHip, m.rKnee, m.rAnkle, m.rFootIndex], [4.5, 2.9, 1.7, 0.95]),
+        d: buildOrganicChainPath([m.rHip, m.rKnee, m.rAnkle, m.rFootIndex], [4.1, 2.6, 1.5, 0.85]),
         fill: `url(#${limbInkId})`,
         opacity: limbOpacity((m.rHip.depth + m.rKnee.depth) * 0.5),
       },
       {
         key: 'lArm',
         depth: (m.lShoulder.depth + m.lElbow.depth + m.lWrist.depth) / 3,
-        d: buildOrganicChainPath([m.lShoulder, m.lElbow, m.lWrist, m.lHandTip], [2.7, 2.0, 1.35, 0.65]),
-        fill: 'var(--wy-indigo, #2F4F5F)',
-        opacity: limbOpacity((m.lElbow.depth + m.lWrist.depth) * 0.5) * 0.92,
+        d: buildOrganicChainPath([m.lShoulder, m.lElbow, m.lWrist, m.lHandTip], [2.4, 1.8, 1.2, 0.55]),
+        fill: `url(#${armInkId})`,
+        opacity: limbOpacity((m.lElbow.depth + m.lWrist.depth) * 0.5) * 0.9,
       },
       {
         key: 'rArm',
         depth: (m.rShoulder.depth + m.rElbow.depth + m.rWrist.depth) / 3,
-        d: buildOrganicChainPath([m.rShoulder, m.rElbow, m.rWrist, m.rHandTip], [2.7, 2.0, 1.35, 0.65]),
-        fill: 'var(--wy-indigo, #2F4F5F)',
-        opacity: limbOpacity((m.rElbow.depth + m.rWrist.depth) * 0.5) * 0.92,
+        d: buildOrganicChainPath([m.rShoulder, m.rElbow, m.rWrist, m.rHandTip], [2.4, 1.8, 1.2, 0.55]),
+        fill: `url(#${armInkId})`,
+        opacity: limbOpacity((m.rElbow.depth + m.rWrist.depth) * 0.5) * 0.9,
       },
       {
         key: 'neck',
         depth: m.neck.depth - 0.01,
-        d: buildOrganicChainPath([m.neck, m.headCenter], [2.3, 1.9]),
-        fill: 'currentColor',
-        opacity: 0.74,
+        d: buildOrganicChainPath([m.neck, m.headCenter], [1.9, 1.6]),
+        fill: `url(#${headInkId})`,
+        opacity: 0.72,
       },
     ];
 
     const backLayers = layers.filter((l) => l.depth < bodyDepth - 0.03).sort((a, b) => a.depth - b.depth);
     const frontLayers = layers.filter((l) => l.depth >= bodyDepth - 0.03).sort((a, b) => a.depth - b.depth);
 
-    // Sculpted slender hourglass bodice torso (收腰挺拔)
-    const shHalfX = (m.lShoulder.x - m.rShoulder.x) * 0.21;
+    // Graceful curved-shoulder classical hourglass bodice (soft sloped collarbones, slender waist)
+    const shHalfX = (m.lShoulder.x - m.rShoulder.x) * 0.19;
     const waistL = { x: m.spine.x + shHalfX, y: m.spine.y };
     const waistR = { x: m.spine.x - shHalfX, y: m.spine.y };
-    const torsoPath = `M ${m.lShoulder.x.toFixed(1)} ${m.lShoulder.y.toFixed(1)} Q ${m.neck.x.toFixed(1)} ${(m.neck.y + 3.5).toFixed(1)} ${m.rShoulder.x.toFixed(1)} ${m.rShoulder.y.toFixed(1)} Q ${waistR.x.toFixed(1)} ${waistR.y.toFixed(1)} ${m.rHip.x.toFixed(1)} ${m.rHip.y.toFixed(1)} Q ${m.pelvis.x.toFixed(1)} ${(m.pelvis.y + 2.5).toFixed(1)} ${m.lHip.x.toFixed(1)} ${m.lHip.y.toFixed(1)} Q ${waistL.x.toFixed(1)} ${waistL.y.toFixed(1)} ${m.lShoulder.x.toFixed(1)} ${m.lShoulder.y.toFixed(1)} Z`;
+    const neckBaseL = { x: m.neck.x + (m.lShoulder.x - m.neck.x) * 0.34, y: m.neck.y + 1.4 };
+    const neckBaseR = { x: m.neck.x + (m.rShoulder.x - m.neck.x) * 0.34, y: m.neck.y + 1.4 };
+    const torsoPath = `M ${m.lShoulder.x.toFixed(1)} ${(m.lShoulder.y + 0.8).toFixed(1)} Q ${neckBaseL.x.toFixed(1)} ${neckBaseL.y.toFixed(1)} ${m.neck.x.toFixed(1)} ${(m.neck.y + 1.8).toFixed(1)} Q ${neckBaseR.x.toFixed(1)} ${neckBaseR.y.toFixed(1)} ${m.rShoulder.x.toFixed(1)} ${(m.rShoulder.y + 0.8).toFixed(1)} Q ${waistR.x.toFixed(1)} ${waistR.y.toFixed(1)} ${m.rHip.x.toFixed(1)} ${m.rHip.y.toFixed(1)} Q ${m.pelvis.x.toFixed(1)} ${(m.pelvis.y + 2.2).toFixed(1)} ${m.lHip.x.toFixed(1)} ${m.lHip.y.toFixed(1)} Q ${waistL.x.toFixed(1)} ${waistL.y.toFixed(1)} ${m.lShoulder.x.toFixed(1)} ${(m.lShoulder.y + 0.8).toFixed(1)} Z`;
 
-    // Two-layer flowing translucent ink-wash gauze dance skirt (水墨飘纱裙)
+    // Poetic two-layer sweeping ink-wash gauze dance skirt (水墨轻纱飘逸裙摆)
     const flareDirL = m.lHip.x >= m.rHip.x ? 1 : -1;
     const hemL = {
-      x: m.lHip.x + (m.lKnee.x - m.lHip.x) * 0.5 + flareDirL * 10,
-      y: m.lHip.y + Math.max(16, (m.lKnee.y - m.lHip.y) * 0.58),
+      x: m.lHip.x + (m.lKnee.x - m.lHip.x) * 0.56 + flareDirL * 12,
+      y: m.lHip.y + Math.max(19, (m.lKnee.y - m.lHip.y) * 0.68),
     };
     const hemR = {
-      x: m.rHip.x + (m.rKnee.x - m.rHip.x) * 0.5 - flareDirL * 10,
-      y: m.rHip.y + Math.max(16, (m.rKnee.y - m.rHip.y) * 0.58),
+      x: m.rHip.x + (m.rKnee.x - m.rHip.x) * 0.56 - flareDirL * 12,
+      y: m.rHip.y + Math.max(19, (m.rKnee.y - m.rHip.y) * 0.68),
     };
-    const skirtPath = `M ${waistL.x.toFixed(1)} ${(waistL.y + 1).toFixed(1)} Q ${(m.lHip.x + flareDirL * 3).toFixed(1)} ${(m.lHip.y + 5).toFixed(1)} ${hemL.x.toFixed(1)} ${hemL.y.toFixed(1)} Q ${((hemL.x + hemR.x) * 0.5).toFixed(1)} ${(Math.max(hemL.y, hemR.y) + 6).toFixed(1)} ${hemR.x.toFixed(1)} ${hemR.y.toFixed(1)} Q ${(m.rHip.x - flareDirL * 3).toFixed(1)} ${(m.rHip.y + 5).toFixed(1)} ${waistR.x.toFixed(1)} ${(waistR.y + 1).toFixed(1)} Z`;
+    const skirtPath = `M ${waistL.x.toFixed(1)} ${(waistL.y + 0.8).toFixed(1)} Q ${(m.lHip.x + flareDirL * 4.5).toFixed(1)} ${(m.lHip.y + 6).toFixed(1)} ${hemL.x.toFixed(1)} ${hemL.y.toFixed(1)} Q ${((hemL.x + hemR.x) * 0.5).toFixed(1)} ${(Math.max(hemL.y, hemR.y) + 7.5).toFixed(1)} ${hemR.x.toFixed(1)} ${hemR.y.toFixed(1)} Q ${(m.rHip.x - flareDirL * 4.5).toFixed(1)} ${(m.rHip.y + 6).toFixed(1)} ${waistR.x.toFixed(1)} ${(waistR.y + 0.8).toFixed(1)} Z`;
 
-    const veilHemL = { x: hemL.x + flareDirL * 6, y: hemL.y + 5 };
-    const veilHemR = { x: hemR.x - flareDirL * 6, y: hemR.y + 5 };
-    const veilPath = `M ${waistL.x.toFixed(1)} ${(waistL.y + 1.5).toFixed(1)} Q ${(m.lHip.x + flareDirL * 7).toFixed(1)} ${(m.lHip.y + 6).toFixed(1)} ${veilHemL.x.toFixed(1)} ${veilHemL.y.toFixed(1)} Q ${((veilHemL.x + veilHemR.x) * 0.5).toFixed(1)} ${(Math.max(veilHemL.y, veilHemR.y) + 7).toFixed(1)} ${veilHemR.x.toFixed(1)} ${veilHemR.y.toFixed(1)} Q ${(m.rHip.x - flareDirL * 7).toFixed(1)} ${(m.rHip.y + 6).toFixed(1)} ${waistR.x.toFixed(1)} ${(waistR.y + 1.5).toFixed(1)} Z`;
+    const veilHemL = { x: hemL.x + flareDirL * 8.5, y: hemL.y + 6.5 };
+    const veilHemR = { x: hemR.x - flareDirL * 8.5, y: hemR.y + 6.5 };
+    const veilPath = `M ${waistL.x.toFixed(1)} ${(waistL.y + 1.2).toFixed(1)} Q ${(m.lHip.x + flareDirL * 9).toFixed(1)} ${(m.lHip.y + 7).toFixed(1)} ${veilHemL.x.toFixed(1)} ${veilHemL.y.toFixed(1)} Q ${((veilHemL.x + veilHemR.x) * 0.5).toFixed(1)} ${(Math.max(veilHemL.y, veilHemR.y) + 9).toFixed(1)} ${veilHemR.x.toFixed(1)} ${veilHemR.y.toFixed(1)} Q ${(m.rHip.x - flareDirL * 9).toFixed(1)} ${(m.rHip.y + 7).toFixed(1)} ${waistR.x.toFixed(1)} ${(waistR.y + 1.2).toFixed(1)} Z`;
 
-    // Delicate calligraphic 朱红 silk waist ribbon + soft trailing sash tail
-    const sashPath = `M ${waistL.x.toFixed(1)} ${(waistL.y + 1).toFixed(1)} Q ${m.spine.x.toFixed(1)} ${(m.spine.y + 3.2).toFixed(1)} ${waistR.x.toFixed(1)} ${(waistR.y + 1).toFixed(1)}`;
-    const sashTailPath = `M ${waistL.x.toFixed(1)} ${(waistL.y + 1.5).toFixed(1)} Q ${(waistL.x + flareDirL * 5).toFixed(1)} ${(waistL.y + 12).toFixed(1)} ${(hemL.x * 0.62 + waistL.x * 0.38).toFixed(1)} ${(hemL.y - 1).toFixed(1)}`;
+    // Delicate calligraphic 朱红 silk waist ribbon + soft trailing sash streamers
+    const sashPath = `M ${waistL.x.toFixed(1)} ${(waistL.y + 0.8).toFixed(1)} Q ${m.spine.x.toFixed(1)} ${(m.spine.y + 2.8).toFixed(1)} ${waistR.x.toFixed(1)} ${(waistR.y + 0.8).toFixed(1)}`;
+    const sashTailPath = `M ${waistL.x.toFixed(1)} ${(waistL.y + 1.2).toFixed(1)} Q ${(waistL.x + flareDirL * 5.5).toFixed(1)} ${(waistL.y + 13).toFixed(1)} ${(hemL.x * 0.64 + waistL.x * 0.36).toFixed(1)} ${(hemL.y + 1).toFixed(1)}`;
 
-    // Portrait oval head tilted cleanly along neck -> crown vector
+    // Whisper-soft calligraphic silk water-sleeve drift arcs behind wrists
+    const buildSleeveWisp = (wrist: SvgPt, elbow: SvgPt, dirSign: number) => {
+      const dx = wrist.x - elbow.x;
+      const outX = Math.abs(dx) > 4 ? Math.sign(dx) * 8 : dirSign * 7;
+      return `M ${wrist.x.toFixed(1)} ${wrist.y.toFixed(1)} Q ${(wrist.x + outX * 0.5).toFixed(1)} ${(wrist.y + 9).toFixed(1)} ${(wrist.x + outX).toFixed(1)} ${(wrist.y + 17).toFixed(1)}`;
+    };
+    const lSleeveWisp = buildSleeveWisp(m.lWrist, m.lElbow, 1);
+    const rSleeveWisp = buildSleeveWisp(m.rWrist, m.rElbow, -1);
+
+    // Graceful portrait oval head & elongated classical chignon silhouette
     const headAngleDeg =
       (Math.atan2(m.headCrown.x - m.headCenter.x, -(m.headCrown.y - m.headCenter.y)) * 180) /
       Math.PI;
-    const headRy = Math.max(6.8, Math.min(10.8, 0.088 * scale));
-    const headRx = headRy * 0.78;
-    const bunR = headRy * 0.44;
+    const headRy = Math.max(6.4, Math.min(9.8, 0.082 * scale));
+    const headRx = headRy * 0.76;
+    const bunRx = headRy * 0.46;
+    const bunRy = headRy * 0.36;
 
-    const hairRibbonPath = `M ${m.hairBun.x.toFixed(1)} ${m.hairBun.y.toFixed(1)} Q ${((m.hairBun.x + m.hairRibbonEnd.x) * 0.5 + 3).toFixed(1)} ${((m.hairBun.y + m.hairRibbonEnd.y) * 0.5).toFixed(1)} ${m.hairRibbonEnd.x.toFixed(1)} ${m.hairRibbonEnd.y.toFixed(1)}`;
-    const hairpinPath = `M ${m.hairBun.x.toFixed(1)} ${m.hairBun.y.toFixed(1)} L ${m.hairpinTip.x.toFixed(1)} ${m.hairpinTip.y.toFixed(1)}`;
+    const hairRibbonPath = `M ${m.hairBun.x.toFixed(1)} ${m.hairBun.y.toFixed(1)} Q ${((m.hairBun.x + m.hairRibbonEnd.x) * 0.5 + 3.5).toFixed(1)} ${((m.hairBun.y + m.hairRibbonEnd.y) * 0.5).toFixed(1)} ${m.hairRibbonEnd.x.toFixed(1)} ${m.hairRibbonEnd.y.toFixed(1)}`;
+    const hairpinPath = `M ${m.hairpinEnd.x.toFixed(1)} ${m.hairpinEnd.y.toFixed(1)} L ${m.hairpinTip.x.toFixed(1)} ${m.hairpinTip.y.toFixed(1)}`;
 
+    // Deduplicate nearby highlight glow spots so cards stay poetic and clean (zero clustered red pin dots!)
     const highlightedPts: Array<{ key: string; x: number; y: number }> = [];
     if (highlightJoints && highlightJoints.length > 0) {
       for (const j of highlightJoints) {
         const lmKey = JOINT_TO_LANDMARK[j];
-        if (lmKey) {
-          const p = toSvg(projectPoint(lm[lmKey], view));
-          highlightedPts.push({ key: j, x: p.x, y: p.y });
-        } else {
-          const p = toSvg(projectPoint(transforms[j].pos, view));
-          highlightedPts.push({ key: j, x: p.x, y: p.y });
+        const rawPt = lmKey
+          ? toSvg(projectPoint(lm[lmKey], view))
+          : toSvg(projectPoint(transforms[j].pos, view));
+        const tooClose = highlightedPts.some(
+          (existing) => Math.hypot(existing.x - rawPt.x, existing.y - rawPt.y) < 12,
+        );
+        if (!tooClose) {
+          highlightedPts.push({ key: j, x: rawPt.x, y: rawPt.y });
         }
       }
     }
@@ -408,17 +429,32 @@ export function PoseFigure({
       veilPath,
       sashPath,
       sashTailPath,
+      lSleeveWisp,
+      rSleeveWisp,
       hairRibbonPath,
       hairpinPath,
       headRx,
       headRy,
       headAngleDeg,
-      bunR,
+      bunRx,
+      bunRy,
       highlightedPts,
       lowestFootY,
       title: resolvedMotion?.name ?? motionId,
     };
-  }, [resolvedMotion, poseProp, rootProp, t, view, mirror, highlightJoints, motionId, limbInkId]);
+  }, [
+    resolvedMotion,
+    poseProp,
+    rootProp,
+    t,
+    view,
+    mirror,
+    highlightJoints,
+    motionId,
+    limbInkId,
+    armInkId,
+    headInkId,
+  ]);
 
   const {
     m,
@@ -429,12 +465,15 @@ export function PoseFigure({
     veilPath,
     sashPath,
     sashTailPath,
+    lSleeveWisp,
+    rSleeveWisp,
     hairRibbonPath,
     hairpinPath,
     headRx,
     headRy,
     headAngleDeg,
-    bunR,
+    bunRx,
+    bunRy,
     highlightedPts,
     lowestFootY,
     title,
@@ -452,61 +491,121 @@ export function PoseFigure({
       className={`select-none rounded-xl bg-paper-subtle/75 text-ink ${className}`}
     >
       <defs>
-        <radialGradient id={auraId} cx="50%" cy="46%" r="52%">
-          <stop offset="0%" stopColor="var(--wy-indigo, currentColor)" stopOpacity="0.1" />
+        <radialGradient id={auraId} cx="50%" cy="44%" r="54%">
+          <stop offset="0%" stopColor="var(--wy-indigo, #2F4F5F)" stopOpacity="0.09" />
+          <stop offset="70%" stopColor="var(--wy-indigo, #2F4F5F)" stopOpacity="0.02" />
           <stop offset="100%" stopColor="currentColor" stopOpacity="0" />
         </radialGradient>
+        <linearGradient id={headInkId} x1="0%" y1="0%" x2="0%" y2="100%">
+          <stop offset="0%" stopColor="var(--wy-indigo, #2F4F5F)" stopOpacity="0.82" />
+          <stop offset="100%" stopColor="currentColor" stopOpacity="0.68" />
+        </linearGradient>
         <linearGradient id={limbInkId} x1="0%" y1="0%" x2="0%" y2="100%">
-          <stop offset="0%" stopColor="currentColor" stopOpacity="0.82" />
-          <stop offset="100%" stopColor="var(--wy-indigo, currentColor)" stopOpacity="0.72" />
+          <stop offset="0%" stopColor="var(--wy-indigo, #2F4F5F)" stopOpacity="0.72" />
+          <stop offset="100%" stopColor="currentColor" stopOpacity="0.56" />
+        </linearGradient>
+        <linearGradient id={armInkId} x1="0%" y1="0%" x2="100%" y2="100%">
+          <stop offset="0%" stopColor="var(--wy-indigo, #2F4F5F)" stopOpacity="0.76" />
+          <stop offset="100%" stopColor="var(--wy-indigo, #2F4F5F)" stopOpacity="0.52" />
         </linearGradient>
         <linearGradient id={tunicGradId} x1="0%" y1="0%" x2="0%" y2="100%">
-          <stop offset="0%" stopColor="var(--wy-indigo, currentColor)" stopOpacity="0.78" />
-          <stop offset="100%" stopColor="currentColor" stopOpacity="0.86" />
+          <stop offset="0%" stopColor="var(--wy-indigo, #2F4F5F)" stopOpacity="0.62" />
+          <stop offset="55%" stopColor="var(--wy-indigo, #2F4F5F)" stopOpacity="0.74" />
+          <stop offset="100%" stopColor="currentColor" stopOpacity="0.76" />
         </linearGradient>
         <linearGradient id={skirtGradId} x1="0%" y1="0%" x2="0%" y2="100%">
-          <stop offset="0%" stopColor="var(--wy-indigo, currentColor)" stopOpacity="0.48" />
-          <stop offset="100%" stopColor="var(--wy-indigo, currentColor)" stopOpacity="0.12" />
+          <stop offset="0%" stopColor="var(--wy-indigo, #2F4F5F)" stopOpacity="0.44" />
+          <stop offset="60%" stopColor="var(--wy-indigo, #2F4F5F)" stopOpacity="0.22" />
+          <stop offset="100%" stopColor="var(--wy-indigo, #2F4F5F)" stopOpacity="0.06" />
         </linearGradient>
         <linearGradient id={veilGradId} x1="0%" y1="0%" x2="0%" y2="100%">
-          <stop offset="0%" stopColor="var(--wy-indigo, currentColor)" stopOpacity="0.22" />
-          <stop offset="100%" stopColor="var(--wy-indigo, currentColor)" stopOpacity="0.03" />
+          <stop offset="0%" stopColor="var(--wy-indigo, #2F4F5F)" stopOpacity="0.22" />
+          <stop offset="100%" stopColor="var(--wy-indigo, #2F4F5F)" stopOpacity="0.02" />
         </linearGradient>
+        {/* Poetic warm cinnabar ink-bloom radial wash for focus areas (zero dotted red pins!) */}
+        <radialGradient id={focusGlowId} cx="50%" cy="50%" r="50%">
+          <stop offset="0%" stopColor="var(--wy-vermilion, #C8102E)" stopOpacity="0.34" />
+          <stop offset="52%" stopColor="var(--wy-vermilion, #C8102E)" stopOpacity="0.11" />
+          <stop offset="100%" stopColor="var(--wy-vermilion, #C8102E)" stopOpacity="0" />
+        </radialGradient>
       </defs>
 
       {/* Subtle 宣纸 ink-wash studio backdrop glow */}
       <rect x="0" y="0" width="160" height="180" rx="14" fill={`url(#${auraId})`} />
 
+      {/* Soft cinnabar watercolor emphasis wash rendered harmoniously behind silhouette */}
+      {highlightedPts.map((hp) => (
+        <circle
+          key={hp.key}
+          cx={hp.x}
+          cy={hp.y}
+          r="11.5"
+          fill={`url(#${focusGlowId})`}
+        />
+      ))}
+
       {/* Ground contact shadow under dancer's feet */}
       <ellipse
         cx={m.floor.x}
         cy={Math.min(169, Math.max(m.floor.y + 3, lowestFootY + 3))}
-        rx="26"
-        ry="3.6"
-        fill="currentColor"
-        opacity="0.09"
+        rx="25"
+        ry="3.2"
+        fill="var(--wy-indigo, currentColor)"
+        opacity="0.1"
       />
 
-      {/* High classical chignon bun + delicate silk hairpin & ribbon (rendered BEHIND head in front view so it never overlaps the face!) */}
+      {/* Delicate calligraphic silk water-sleeve wisp strokes */}
+      <path
+        d={lSleeveWisp}
+        fill="none"
+        stroke="var(--wy-indigo, #2F4F5F)"
+        strokeWidth="1.4"
+        strokeLinecap="round"
+        opacity="0.24"
+      />
+      <path
+        d={rSleeveWisp}
+        fill="none"
+        stroke="var(--wy-indigo, #2F4F5F)"
+        strokeWidth="1.4"
+        strokeLinecap="round"
+        opacity="0.24"
+      />
+
+      {/* High classical chignon bun + delicate silk hairpin & ribbon (behind head in front view) */}
       {bunBehindHead && (
         <g opacity="0.82">
           <path
             d={hairRibbonPath}
             fill="none"
             stroke="var(--wy-vermilion, #C8102E)"
-            strokeWidth="1.2"
+            strokeWidth="1.05"
             strokeLinecap="round"
-            opacity="0.6"
+            opacity="0.52"
           />
           <path
             d={hairpinPath}
             fill="none"
             stroke="var(--wy-vermilion, #C8102E)"
-            strokeWidth="1.1"
+            strokeWidth="1.0"
             strokeLinecap="round"
+            opacity="0.62"
+          />
+          <ellipse
+            cx={m.hairBun.x}
+            cy={m.hairBun.y}
+            rx={bunRx}
+            ry={bunRy}
+            transform={`rotate(${headAngleDeg.toFixed(1)} ${m.hairBun.x.toFixed(1)} ${m.hairBun.y.toFixed(1)})`}
+            fill={`url(#${headInkId})`}
+          />
+          <circle
+            cx={m.hairpinTip.x}
+            cy={m.hairpinTip.y}
+            r="1.35"
+            fill="var(--wy-vermilion, #C8102E)"
             opacity="0.72"
           />
-          <circle cx={m.hairBun.x} cy={m.hairBun.y} r={bunR} fill="currentColor" />
         </g>
       )}
 
@@ -534,17 +633,17 @@ export function PoseFigure({
         d={sashTailPath}
         fill="none"
         stroke="var(--wy-vermilion, #C8102E)"
-        strokeWidth="1.45"
+        strokeWidth="1.35"
         strokeLinecap="round"
-        opacity="0.65"
+        opacity="0.58"
       />
       <path
         d={sashPath}
         fill="none"
         stroke="var(--wy-vermilion, #C8102E)"
-        strokeWidth="2.2"
+        strokeWidth="2.0"
         strokeLinecap="round"
-        opacity="0.86"
+        opacity="0.82"
       />
 
       {/* Front-depth slender calligraphic limbs */}
@@ -557,36 +656,50 @@ export function PoseFigure({
         />
       ))}
 
-      {/* Graceful sculpted portrait oval head */}
+      {/* Graceful sculpted luminous ink-wash portrait oval head */}
       <ellipse
         cx={m.headCenter.x}
         cy={m.headCenter.y}
         rx={headRx}
         ry={headRy}
         transform={`rotate(${headAngleDeg.toFixed(1)} ${m.headCenter.x.toFixed(1)} ${m.headCenter.y.toFixed(1)})`}
-        fill="currentColor"
-        opacity="0.86"
+        fill={`url(#${headInkId})`}
+        opacity="0.88"
       />
 
       {/* High classical chignon bun + hairpin (when viewed from back or side) */}
       {!bunBehindHead && (
-        <g opacity="0.88">
+        <g opacity="0.86">
           <path
             d={hairpinPath}
             fill="none"
             stroke="var(--wy-vermilion, #C8102E)"
-            strokeWidth="1.2"
+            strokeWidth="1.05"
             strokeLinecap="round"
-            opacity="0.78"
+            opacity="0.68"
           />
-          <circle cx={m.hairBun.x} cy={m.hairBun.y} r={bunR} fill="currentColor" />
+          <ellipse
+            cx={m.hairBun.x}
+            cy={m.hairBun.y}
+            rx={bunRx}
+            ry={bunRy}
+            transform={`rotate(${headAngleDeg.toFixed(1)} ${m.hairBun.x.toFixed(1)} ${m.hairBun.y.toFixed(1)})`}
+            fill={`url(#${headInkId})`}
+          />
+          <circle
+            cx={m.hairpinTip.x}
+            cy={m.hairpinTip.y}
+            r="1.35"
+            fill="var(--wy-vermilion, #C8102E)"
+            opacity="0.76"
+          />
           <path
             d={hairRibbonPath}
             fill="none"
             stroke="var(--wy-vermilion, #C8102E)"
-            strokeWidth="1.3"
+            strokeWidth="1.15"
             strokeLinecap="round"
-            opacity="0.74"
+            opacity="0.62"
           />
         </g>
       )}
@@ -607,34 +720,12 @@ export function PoseFigure({
             key={idx}
             cx={p.x}
             cy={p.y}
-            r="1.9"
+            r="1.75"
             fill="var(--wy-paper-elevated, #FFFDF8)"
             stroke="var(--wy-indigo, #2F4F5F)"
-            strokeWidth="1"
+            strokeWidth="0.95"
           />
         ))}
-
-      {/* Subtle delicate focus halos for highlighted scoring joints (never blot out silhouette on small cards) */}
-      {highlightedPts.map((hp) => (
-        <g key={hp.key}>
-          <circle
-            cx={hp.x}
-            cy={hp.y}
-            r="4.0"
-            fill="var(--wy-vermilion, #C8102E)"
-            opacity="0.14"
-          />
-          <circle
-            cx={hp.x}
-            cy={hp.y}
-            r="1.9"
-            fill="none"
-            stroke="var(--wy-vermilion, #C8102E)"
-            strokeWidth="1.0"
-            opacity="0.76"
-          />
-        </g>
-      ))}
     </svg>
   );
 }

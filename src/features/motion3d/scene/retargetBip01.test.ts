@@ -7,7 +7,14 @@ import { beforeAll, describe, expect, it } from 'vitest';
 import type { HandShape, Pose, SampledPose } from '@/core/types';
 import { allMotions, getMotion } from '@/content/motions';
 import { getActiveGaze, samplePose } from '../kinematics';
-import { stripWristBraceletTriangles } from './avatarAppearance';
+import {
+  stripCasualCostumeOverlayTriangles,
+  stripWristBraceletTriangles,
+  tailorClassicalHeadGeometry,
+  taperDanceLeggingsGeometry,
+  trimLowBobHairCards,
+} from './avatarAppearance';
+import { createDancerCostumeRig } from './dancerCostume';
 import {
   applyLivingFaceToBip01,
   createLivingFaceState,
@@ -265,6 +272,158 @@ describe('retargetBip01: Chinese dance hand shapes & 64-motion grounding stress 
     geomClone.dispose();
   });
 
+  it('tailors casual tank straps, hip bow, jeans cuffs, and choppy bob hair safely without corrupting Meshopt buffers', async () => {
+    // Load a fresh clone of the GLB so we test all geometry tailoring transforms on real Meshopt quantized buffers
+    const glbPath = path.resolve(process.cwd(), 'public/models/dancer-female.glb');
+    const buf = fs.readFileSync(glbPath);
+    const ab = buf.buffer.slice(buf.byteOffset, buf.byteOffset + buf.byteLength);
+    const loader = new GLTFLoader();
+    loader.setMeshoptDecoder(MeshoptDecoder);
+    const gltf = await new Promise<{ scene: THREE.Group }>((resolve, reject) => {
+      loader.parse(ab, '', resolve, reject);
+    });
+    gltf.scene.updateMatrixWorld(true);
+
+    let strippedOverlays = 0;
+    let taperedLegVerts = 0;
+    let strippedNapeTris = 0;
+    let tuckedShellVerts = 0;
+    let trimmedBobCards = 0;
+
+    gltf.scene.traverse((o) => {
+      const sm = o as THREE.SkinnedMesh;
+      if (!sm.isSkinnedMesh) return;
+      sm.skeleton?.update();
+      const mname = ((sm.material as THREE.Material)?.name || '').toLowerCase();
+      if (mname.includes('body')) {
+        stripWristBraceletTriangles(sm.geometry);
+        strippedOverlays = stripCasualCostumeOverlayTriangles(sm.geometry);
+        taperedLegVerts = taperDanceLeggingsGeometry(sm);
+      } else if (mname.includes('head')) {
+        const res = tailorClassicalHeadGeometry(sm);
+        strippedNapeTris = res.strippedNapeTris;
+        tuckedShellVerts = res.tuckedShellVerts;
+      } else if (mname.includes('opacity')) {
+        trimmedBobCards = trimLowBobHairCards(sm);
+      }
+    });
+
+    expect(strippedOverlays).toBeGreaterThan(500); // 242 straps + 317 hip bow tris
+    expect(taperedLegVerts).toBeGreaterThan(100);
+    expect(strippedNapeTris).toBeGreaterThan(250);
+    expect(tuckedShellVerts).toBeGreaterThan(50);
+    expect(trimmedBobCards).toBeGreaterThan(150);
+
+    // Crucial invariant: every skinned vertex stays cleanly within realistic human body bounds (zero exploded spikes!)
+    const v3 = new THREE.Vector3();
+    gltf.scene.traverse((o) => {
+      const sm = o as THREE.SkinnedMesh;
+      if (!sm.isSkinnedMesh) return;
+      const pos = sm.geometry.getAttribute('position');
+      for (let i = 0; i < pos.count; i++) {
+        v3.fromBufferAttribute(pos, i);
+        sm.applyBoneTransform(i, v3);
+        v3.applyMatrix4(sm.matrixWorld);
+        expect(Number.isFinite(v3.x) && Number.isFinite(v3.y) && Number.isFinite(v3.z)).toBe(true);
+        expect(Math.abs(v3.x)).toBeLessThan(0.95);
+        expect(v3.y).toBeGreaterThan(-0.08);
+        expect(v3.y).toBeLessThan(1.9);
+        expect(Math.abs(v3.z)).toBeLessThan(0.45);
+      }
+    });
+  });
+
+  it('levels grounded support foot soles flat (eliminating ankle roll) and balances fk-dai-sandaowan S-curve over planted feet', () => {
+    const checkFlatFoot = (motionId: string, t: number, side: 'L' | 'R') => {
+      const m = getMotion(motionId)!;
+      applyPoseToBip01(rig, samplePose(m, t), true);
+      const fc = side === 'L' ? rig.leftFootContact! : rig.rightFootContact!;
+      const pHeel = fc.heelLocal.clone().applyMatrix4(fc.footBone.matrixWorld);
+      const pToe = fc.toeLocal.clone().applyMatrix4((fc.toeBone ?? fc.footBone).matrixWorld);
+      // Both heel and toe rest close to floor (level sole, zero hovering!)
+      expect(Math.abs(pHeel.y - pToe.y), `${motionId}@${t} ${side} heel-toe level`).toBeLessThan(0.032);
+      expect(Math.min(pHeel.y, pToe.y), `${motionId}@${t} ${side} grounded`).toBeLessThan(0.04);
+
+      // Lateral ankle roll check: foot world-up aligns tightly with +Y (not rolling onto shoe outer edge!)
+      const footQ = new THREE.Quaternion();
+      fc.footBone.getWorldQuaternion(footQ);
+      const iPoseInv = rig.iPoseWorldQuats[`Bip01_${side}_Foot`].clone().invert();
+      const canonFootQ = footQ.multiply(iPoseInv);
+      const footUp = new THREE.Vector3(0, 1, 0).applyQuaternion(canonFootQ);
+      expect(footUp.y, `${motionId}@${t} ${side} sole flat upright`).toBeGreaterThan(0.95);
+    };
+
+    // Demi-plié (t=2 脚跟踩实), Dai S-curve, Dai peacock spread, Yunshou weight shift, Tanhai support leg
+    checkFlatFoot('jx-dun', 2, 'L');
+    checkFlatFoot('jx-dun', 2, 'R');
+    checkFlatFoot('fk-dai-sandaowan', 2, 'L');
+    checkFlatFoot('fk-dai-sandaowan', 2, 'R');
+    checkFlatFoot('fk-dai-kongque', 4, 'L');
+    checkFlatFoot('fk-dai-kongque', 4, 'R');
+    checkFlatFoot('sy-yunshou', 0, 'L');
+    checkFlatFoot('sy-yunshou', 0, 'R');
+    checkFlatFoot('jx-tanhai', 4, 'L'); // standing support leg flat on floor
+
+    // Grand plié (jx-dun t=4): authentic slight heel release on balls of feet with ZERO lateral ankle sprain roll!
+    const dun = getMotion('jx-dun')!;
+    applyPoseToBip01(rig, samplePose(dun, 4), true);
+    for (const side of ['L', 'R'] as const) {
+      const fc = side === 'L' ? rig.leftFootContact! : rig.rightFootContact!;
+      const footQ = new THREE.Quaternion();
+      fc.footBone.getWorldQuaternion(footQ);
+      const iPoseInv = rig.iPoseWorldQuats[`Bip01_${side}_Foot`].clone().invert();
+      const canonFootQ = footQ.multiply(iPoseInv);
+      const footRight = new THREE.Vector3(1, 0, 0).applyQuaternion(canonFootQ);
+      // Lateral axis stays horizontal (|footRight.y| < 0.08 -> zero outer-edge ankle roll!)
+      expect(Math.abs(footRight.y), `jx-dun@4 ${side} zero lateral ankle roll`).toBeLessThan(0.08);
+    }
+
+    // Authentic Dai S-curve balance: pelvis shifts laterally right (-X), while chest counter-curves back over planted feet
+    const sdw = getMotion('fk-dai-sandaowan')!;
+    applyPoseToBip01(rig, samplePose(sdw, 2), true);
+    const lFoot = getBip01JointWorldPos(rig, 'Bip01_L_Foot')!;
+    const rFoot = getBip01JointWorldPos(rig, 'Bip01_R_Foot')!;
+    const pelvis = getBip01JointWorldPos(rig, 'Bip01_Pelvis')!;
+    const chest = getBip01JointWorldPos(rig, 'Bip01_Spine2')!;
+    const feetMidX = (lFoot.x + rFoot.x) * 0.5;
+    // Pelvis shifted clearly right of feet center, while ribcage counter-balances back toward/over center!
+    expect(pelvis.x).toBeLessThan(feetMidX - 0.03);
+    expect(Math.abs(chest.x - feetMidX)).toBeLessThan(0.08);
+    expect(lFoot.x - rFoot.x).toBeGreaterThan(0.1);
+  });
+
+  it('builds and updates 3D classical chignon bun + dual-layer dynamic gauze skirt cleanly across extreme poses', () => {
+    const costume = createDancerCostumeRig(rig, false);
+    expect(costume.hairGroup).not.toBeNull();
+    expect(costume.worldGroup.children.length).toBeGreaterThanOrEqual(4); // sash + 2 skirts + 2 streamers
+
+    for (const [id, t] of [
+      ['arm-shanbang', 0],
+      ['jx-dun', 4],
+      ['jx-datitui', 1.8],
+      ['jx-tanhai', 4],
+      ['fk-dai-sandaowan', 2],
+    ] as const) {
+      applyPoseToBip01(rig, samplePose(getMotion(id)!, t), true);
+      costume.update(rig, 0.016, 1.0);
+
+      // Every skirt & streamer vertex must stay finite and clear of floor
+      costume.worldGroup.traverse((obj) => {
+        const mesh = obj as THREE.Mesh;
+        if (!mesh.isMesh || !mesh.name.includes('Skirt')) return;
+        const pos = mesh.geometry.getAttribute('position');
+        for (let i = 0; i < pos.count; i++) {
+          const x = pos.getX(i);
+          const y = pos.getY(i);
+          const z = pos.getZ(i);
+          expect(Number.isFinite(x) && Number.isFinite(y) && Number.isFinite(z), `${id} skirt finite`).toBe(true);
+          expect(y, `${id} skirt above floor`).toBeGreaterThanOrEqual(0.025);
+        }
+      });
+    }
+    costume.dispose();
+  });
+
   it('retargets all 64 production motions with finite transforms and clean floor grounding', () => {
     const fState = createFingerAnimState();
     const vHeel = new THREE.Vector3();
@@ -400,5 +559,28 @@ describe('livingMotion: natural breathing, follow-through, blinking & gaze bound
     expect(out.pose.lHand![0]).toBeLessThan(19.5);
     // Root rotation smoothly unwrapped near 0 (not jumped 720 deg!)
     expect(Math.abs(out.root.rotY)).toBeLessThan(5);
+  });
+
+  it('generates bounded proximal-to-distal wrist/finger silk wave during active arm sweeps and zeros cleanly on pause', () => {
+    const state = createLivingMotionState();
+    const pStart = makeSampled({ lUpperArm: [-10, 0, 20], lForearm: [-20, 0, 0], lHand: [0, 0, 0] });
+    const pSweep = makeSampled({ lUpperArm: [-45, 0, 55], lForearm: [-50, 0, 0], lHand: [0, 0, 0] });
+
+    stepLivingPose(pStart, state, 0, false, 0);
+    expect(state.lFingerWave).toBe(0);
+
+    // Sweep arm rapidly during active playback -> finger silk wave activates smoothly within [-1, 1]
+    let peakWave = 0;
+    for (let i = 1; i <= 6; i++) {
+      stepLivingPose(pSweep, state, 0.016, true, i * 0.016);
+      expect(Math.abs(state.lFingerWave)).toBeLessThanOrEqual(1);
+      peakWave = Math.max(peakWave, Math.abs(state.lFingerWave));
+    }
+    expect(peakWave).toBeGreaterThan(0.15);
+
+    // Pausing snaps cleanly & zeroes dynamic wave
+    stepLivingPose(pSweep, state, 0.016, false, 0.2);
+    expect(state.lFingerWave).toBe(0);
+    expect(state.rFingerWave).toBe(0);
   });
 });

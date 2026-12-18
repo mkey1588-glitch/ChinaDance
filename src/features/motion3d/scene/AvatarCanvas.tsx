@@ -68,7 +68,7 @@ function StudioEnvironment({
   // Synchronize tone-mapping exposure reactively when user toggles Light/Dark theme
   useEffect(() => {
     gl.toneMapping = THREE.ACESFilmicToneMapping;
-    gl.toneMappingExposure = isDark ? 0.98 : 0.91;
+    gl.toneMappingExposure = isDark ? 1.0 : 0.9;
   }, [gl, isDark]);
 
   // Properly attach & detach webglcontextlost listener
@@ -379,7 +379,7 @@ export default function AvatarCanvas({
             powerPreference: 'high-performance',
             alpha: false,
             toneMapping: THREE.ACESFilmicToneMapping,
-            toneMappingExposure: isDark ? 0.98 : 0.91,
+            toneMappingExposure: isDark ? 1.0 : 0.9,
           }}
           className="h-full w-full touch-none"
         >
@@ -388,20 +388,20 @@ export default function AvatarCanvas({
 
           <StudioEnvironment isDark={isDark} onContextLost={handleContextLost} />
 
-          {/* Sunlit Chinese Dance Studio 4-Point Beauty Portrait Lighting */}
-          <ambientLight intensity={isDark ? 0.24 : 0.2} color={isDark ? '#F0EAE0' : '#FFFBF3'} />
+          {/* Sculpting 3-Point Portrait Dance Studio Lighting (preserves nose/cheekbone/jawline relief & silk rim halo!) */}
+          <ambientLight intensity={isDark ? 0.16 : 0.12} color={isDark ? '#EFE7DC' : '#FFFBF3'} />
           <hemisphereLight
             args={[
-              isDark ? '#DEE8F2' : '#FFFDF7',
-              isDark ? '#25201C' : '#D4C8B4',
-              isDark ? 0.4 : 0.38,
+              isDark ? '#D8E5F2' : '#FFFDF8',
+              isDark ? '#241F1B' : '#CFC2AE',
+              isDark ? 0.32 : 0.28,
             ]}
           />
-          {/* Warm Key Portrait Light */}
+          {/* Warm 3/4 Key Portrait Light (models cheekbones, nose bridge, collarbones & pleated chiffon) */}
           <directionalLight
-            position={[1.7, 3.3, 3.3]}
-            intensity={isDark ? 1.15 : 1.08}
-            color="#FFF6E8"
+            position={[2.25, 2.9, 2.55]}
+            intensity={isDark ? 1.32 : 1.24}
+            color="#FFF4E4"
             castShadow
             shadow-mapSize={[1024, 1024]}
             shadow-camera-near={0.5}
@@ -413,23 +413,17 @@ export default function AvatarCanvas({
             shadow-bias={-0.0003}
             shadow-normalBias={0.025}
           />
-          {/* Soft Cool-Celadon Sculpting Fill Light */}
+          {/* Soft Cool-Celadon Opposite Fill (luminous shadows without washing out facial contours) */}
           <directionalLight
-            position={[-2.3, 2.0, 2.3]}
-            intensity={isDark ? 0.44 : 0.36}
-            color={isDark ? '#BDD6E6' : '#E0EEF5'}
+            position={[-2.5, 1.55, 1.45]}
+            intensity={isDark ? 0.34 : 0.28}
+            color={isDark ? '#B2D0E4' : '#D6E8F2'}
           />
-          {/* Gentle Frontal Beauty Catchlight Fill (softens under-eye/chin shadows & sparkles corneas) */}
+          {/* Crisp Warm Champagne Hair / Shoulder / Gauze-Skirt Rim Backlight */}
           <directionalLight
-            position={[0.0, 1.55, 3.6]}
-            intensity={isDark ? 0.26 : 0.22}
-            color="#FFF4E6"
-          />
-          {/* Sculpting Hair / Silk Rim Backlight */}
-          <directionalLight
-            position={[-1.4, 2.8, -2.6]}
-            intensity={isDark ? 0.7 : 0.54}
-            color={isDark ? '#FFE2BE' : '#FFEDD4'}
+            position={[-1.35, 2.75, -2.45]}
+            intensity={isDark ? 0.98 : 0.84}
+            color={isDark ? '#FFE2BC' : '#FFE8C6'}
           />
 
           <CameraRig viewPreset={viewPreset} presetVersion={presetVersion} />

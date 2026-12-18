@@ -65,6 +65,8 @@ export interface Bip01Rig {
   lHandBone: THREE.Bone | null;
   rHandBone: THREE.Bone | null;
   headBone: THREE.Bone | null;
+  /** Exact bind-pose inverse world matrix of Bip01_Head (for attaching world-meter hair chignon & hairpin cleanly). */
+  headBindWorldMatrixInv: THREE.Matrix4;
   lEyeBone: THREE.Bone | null;
   rEyeBone: THREE.Bone | null;
 }
@@ -502,6 +504,11 @@ export function calibrateBip01Rig(rootObject: THREE.Object3D): Bip01Rig {
     bones.Bip01_Pelvis.parent.getWorldQuaternion(pelvisParentBindWorldQuat);
   }
 
+  const headBindWorldMatrixInv = new THREE.Matrix4();
+  if (bones.Bip01_Head) {
+    headBindWorldMatrixInv.copy(bones.Bip01_Head.matrixWorld).invert();
+  }
+
   // Restore saved transform
   rootObject.position.copy(savedPos);
   rootObject.quaternion.copy(savedQuat);
@@ -530,6 +537,7 @@ export function calibrateBip01Rig(rootObject: THREE.Object3D): Bip01Rig {
     lHandBone: bones.Bip01_L_Hand ?? null,
     rHandBone: bones.Bip01_R_Hand ?? null,
     headBone: bones.Bip01_Head ?? null,
+    headBindWorldMatrixInv,
     lEyeBone: bones.Bip01_LEye ?? null,
     rEyeBone: bones.Bip01_REye ?? null,
   };
@@ -583,6 +591,69 @@ const _qActualRThigh = new THREE.Quaternion();
 const _qActualRCalf = new THREE.Quaternion();
 const _qActualRFoot = new THREE.Quaternion();
 const _qSrcTmp = new THREE.Quaternion();
+const _qChestInv = new THREE.Quaternion();
+const _qFootNoRoll = new THREE.Quaternion();
+const _qFootFlat = new THREE.Quaternion();
+const _vFootFwd = new THREE.Vector3();
+const _vFootUp = new THREE.Vector3();
+const _vFootX = new THREE.Vector3();
+const _vFootY = new THREE.Vector3();
+const _vFootZ = new THREE.Vector3();
+const _m4Foot = new THREE.Matrix4();
+
+function smoothstep01(edge0: number, edge1: number, x: number): number {
+  const t = Math.max(0, Math.min(1, (x - edge0) / (edge1 - edge0)));
+  return t * t * (3 - 2 * t);
+}
+
+/**
+ * Levels a grounded support foot's world orientation so shoes stay planted flat on the floor
+ * instead of rolling onto outer/inner ankle edges during pliés (jx-dun), S-curves (fk-dai-sandaowan),
+ * or weight shifts (sy-yunshou), while strictly preserving intentional relevé/绷脚, 勾脚, and aerial feet.
+ */
+function levelGroundedFootOrientation(
+  qFoot: THREE.Quaternion,
+  clearanceY: number,
+  localFootPitchDeg: number,
+): void {
+  if (clearanceY >= 0.085) return;
+
+  _vFootFwd.set(0, 0, 1).applyQuaternion(qFoot);
+  _vFootUp.set(0, 1, 0).applyQuaternion(qFoot);
+
+  // 1. Anti-ankle-sprain lateral roll elimination for any foot near the support floor
+  if (_vFootUp.y > 0.42 && Math.abs(_vFootFwd.y) < 0.92) {
+    _vFootZ.copy(_vFootFwd).normalize();
+    _vFootX.crossVectors(_yAxis, _vFootZ);
+    if (_vFootX.lengthSq() > 1e-5) {
+      _vFootX.normalize();
+      _vFootY.crossVectors(_vFootZ, _vFootX).normalize();
+      _m4Foot.makeBasis(_vFootX, _vFootY, _vFootZ);
+      _qFootNoRoll.setFromRotationMatrix(_m4Foot);
+      const rollWeight = 1 - smoothstep01(0.032, 0.082, clearanceY);
+      if (rollWeight > 0.001) {
+        qFoot.slerp(_qFootNoRoll, rollWeight);
+      }
+    }
+  }
+
+  // 2. Full flat-sole horizontal leveling for non-pointed, non-heel-flexed grounded support feet
+  if (clearanceY < 0.06 && localFootPitchDeg <= 12) {
+    _vFootFwd.set(0, 0, 1).applyQuaternion(qFoot);
+    const absFwdY = Math.abs(_vFootFwd.y);
+    if (absFwdY < 0.28 && Math.hypot(_vFootFwd.x, _vFootFwd.z) > 0.15) {
+      const yaw = Math.atan2(_vFootFwd.x, _vFootFwd.z);
+      _qFootFlat.setFromAxisAngle(_yAxis, yaw);
+      const flatWeight =
+        (1 - smoothstep01(0.024, 0.06, clearanceY)) *
+        (1 - smoothstep01(6, 12, localFootPitchDeg)) *
+        (1 - smoothstep01(0.16, 0.28, absFwdY));
+      if (flatWeight > 0.001) {
+        qFoot.slerp(_qFootFlat, flatWeight);
+      }
+    }
+  }
+}
 
 /**
  * Applies a canonical ChinaDance SampledPose (19 joints + root) onto a calibrated Bip01Rig.
@@ -626,16 +697,17 @@ export function applyPoseToBip01(
   setBoneWorldOrientation(rig, 'Bip01_Spine2', _qChest, _qActualSpine1, _qActualSpine2);
 
   // 3. NECK & HEAD (clavicles are parented under Bip01_Neck in 3dsMax Biped!
-  //    Keep Bip01_Neck mostly chest-aligned with only subtle pitch/roll tilt so turning the head never swings shoulders!)
-  _qA.copy(_qChest).invert().multiply(_qNeck); // local neck delta
+  //    Share 42% of local pitch/roll along C7 for an organic swan-neck curve while keeping yaw=0 so head turns never drag shoulders!)
+  _qChestInv.copy(_qChest).invert();
+  _qA.copy(_qChestInv).multiply(_qNeck); // local neck delta
   _euler.setFromQuaternion(_qA, 'XYZ');
-  _euler.set(_euler.x * 0.25, 0, _euler.z * 0.25, 'XYZ'); // zero yaw on C7 base so clavicles stay stationary
+  _euler.set(_euler.x * 0.42, 0, _euler.z * 0.42, 'XYZ'); // zero yaw on C7 base so clavicles stay stationary
   _qB.setFromEuler(_euler);
   _qSrcTmp.copy(_qChest).multiply(_qB);
   setBoneWorldOrientation(rig, 'Bip01_Neck', _qSrcTmp, _qActualSpine2, _qActualNeck);
   setBoneWorldOrientation(rig, 'Bip01_Head', _qHead, _qActualNeck, _qActualHead);
 
-  // 4. LEFT & RIGHT ARM CHAINS (with gentle anatomical scapular rhythm on overhead arm raises)
+  // 4. LEFT & RIGHT ARM CHAINS (authentic Chinese dance 沉肩坠肘 + overhead scapular rhythm)
   const applyArmChain = (
     side: 'L' | 'R',
     jShoulder: JointName,
@@ -651,14 +723,28 @@ export function applyPoseToBip01(
     mat3ToQuaternion(fk[jShoulder].rot, _qA);
     mat3ToQuaternion(fk[jUpper].rot, _qB);
 
-    // Subtle scapular elevation when arm lifts above shoulder height (prevents deltoid mesh pinching in 托掌/顺风旗!)
-    _vA.set(0, -1, 0).applyQuaternion(_qB); // upper arm world direction
-    const liftFraction = Math.max(0, _vA.y + 0.15); // >0 once arm rises near/above horizontal
-    if (liftFraction > 0.01) {
-      const elevDeg = Math.min(14, liftFraction * 12);
-      _qC.setFromAxisAngle(_zAxis, sideSign * elevDeg * DEG2RAD);
-      // Apply gently in chest frame
-      _qD.copy(_qChest).multiply(_qC).multiply(_qSrcTmp.copy(_qChest).invert());
+    // Measure upper-arm elevation relative to chest frame (not raw world Y) so forward torso bends
+    // like 提沉 don't misread arm height.
+    // - Below / at shoulder height (armLiftY <= 0.18): apply authentic 沉肩 (gentle clavicle depression
+    //   & subtle collarbone opening) so shoulders never hunch and the swan neck elongates gracefully!
+    // - Above shoulder height (armLiftY > 0.22, e.g. 托掌 / 顺风旗): apply gentle scapular elevation
+    //   to prevent deltoid mesh pinching.
+    _vA.set(0, -1, 0).applyQuaternion(_qB).applyQuaternion(_qChestInv);
+    const armLiftY = _vA.y;
+    let clavRollDeg = 0;
+    let clavRetractDeg = 0;
+    if (armLiftY < 0.22) {
+      const sinkWeight = 1 - smoothstep01(0.02, 0.22, armLiftY);
+      clavRollDeg = -3.4 * sinkWeight;
+      clavRetractDeg = -1.8 * sinkWeight;
+    } else {
+      clavRollDeg = Math.min(11, (armLiftY - 0.22) * 14);
+    }
+    if (Math.abs(clavRollDeg) > 0.05 || Math.abs(clavRetractDeg) > 0.05) {
+      _euler.set(0, sideSign * clavRetractDeg * DEG2RAD, sideSign * clavRollDeg * DEG2RAD, 'XYZ');
+      _qC.setFromEuler(_euler);
+      // Apply cleanly in chest frame
+      _qD.copy(_qChest).multiply(_qC).multiply(_qChestInv);
       _qA.premultiply(_qD);
     }
 
@@ -675,7 +761,7 @@ export function applyPoseToBip01(
   applyArmChain('L', 'lShoulder', 'lUpperArm', 'lForearm', 'lHand', _qActualLClav, _qActualLUarm, _qActualLFore, _qActualLHand);
   applyArmChain('R', 'rShoulder', 'rUpperArm', 'rForearm', 'rHand', _qActualRClav, _qActualRUarm, _qActualRFore, _qActualRHand);
 
-  // 5. LEFT & RIGHT LEG CHAINS + ANATOMICAL SIDE-BY-SIDE ANKLE SEPARATION + DYNAMIC TOE ARCHING
+  // 5. LEFT & RIGHT LEG CHAINS + ANATOMICAL SIDE-BY-SIDE ANKLE SEPARATION + GROUNDED SOLE LEVELING
   // In deep turned-out pliés (e.g. jx-dun 小八字深蹲), pure Euler XYZ thigh+shin bends can swing
   // the shins inward past midline causing shoes to intersect. Detect side-by-side ankle collisions
   // (leaving staggered front/back steps like 丁字步/踏步 where |dz|>=0.12 completely untouched)
@@ -696,12 +782,28 @@ export function applyPoseToBip01(
     plieOutwardRad = Math.min(23 * DEG2RAD, Math.asin(Math.min(0.68, (deficit * 0.58) / avgLegSpan)));
   }
 
+  // Estimate canonical foot sole heights to distinguish grounded support feet from raised/kicked feet
+  const estimateFootSoleY = (jFoot: JointName): number => {
+    mat3ToQuaternion(fk[jFoot].rot, _qSrcTmp);
+    _vA.set(0, -0.07, -0.05).applyQuaternion(_qSrcTmp);
+    const heelY = fk[jFoot].pos[1] + _vA.y;
+    _vB.set(0, -0.07, 0.16).applyQuaternion(_qSrcTmp);
+    const toeY = fk[jFoot].pos[1] + _vB.y;
+    return Math.min(heelY, toeY);
+  };
+  const lCanonLowY = estimateFootSoleY('lFoot');
+  const rCanonLowY = estimateFootSoleY('rFoot');
+  const minCanonLowY = Math.min(lCanonLowY, rCanonLowY);
+  const lFootClearance = lCanonLowY - minCanonLowY;
+  const rFootClearance = rCanonLowY - minCanonLowY;
+
   const applyLegChain = (
     side: 'L' | 'R',
     jThigh: JointName,
     jShin: JointName,
     jFoot: JointName,
     toeFlexAxis: THREE.Vector3,
+    footClearance: number,
     qThighOut: THREE.Quaternion,
     qCalfOut: THREE.Quaternion,
     qFootOut: THREE.Quaternion,
@@ -718,8 +820,12 @@ export function applyPoseToBip01(
     setBoneWorldOrientation(rig, `Bip01_${side}_Thigh`, _qA, _qActualSpine, qThighOut);
     setBoneWorldOrientation(rig, `Bip01_${side}_Calf`, _qB, qThighOut, qCalfOut);
 
-    // Keep shoe sole level at original world orientation (no outward ankle roll)
+    // Level grounded support foot soles flat onto the floor plane (eliminates outer-edge ankle roll!)
+    const footPitchDeg = pose[jFoot]?.[0] ?? 0;
     mat3ToQuaternion(fk[jFoot].rot, _qC);
+    if (enableGroundLock) {
+      levelGroundedFootOrientation(_qC, footClearance, footPitchDeg);
+    }
     setBoneWorldOrientation(rig, `Bip01_${side}_Foot`, _qC, qCalfOut, qFootOut);
 
     // Articulate Toe0 gracefully for 绷脚 (+X foot pitch) and 勾脚 (-X foot pitch)
@@ -727,22 +833,21 @@ export function applyPoseToBip01(
     const toeBone = rig.bones[toeName];
     const bindToeQ = rig.bindLocalQuats[toeName];
     if (toeBone && bindToeQ) {
-      const footPitchDeg = pose[jFoot]?.[0] ?? 0;
       let toeAngleDeg = 0;
-      if (footPitchDeg > 6) {
+      if (footPitchDeg > 8) {
         // Pointing foot (绷脚): gently arch toes down into dancer instep
-        toeAngleDeg = Math.min(28, (footPitchDeg - 6) * 0.52);
-      } else if (footPitchDeg < -6) {
-        // Flexing foot (勾脚): subtle toe lift
-        toeAngleDeg = Math.max(-14, (footPitchDeg + 6) * 0.3);
+        toeAngleDeg = Math.min(28, (footPitchDeg - 8) * 0.54);
+      } else if (footPitchDeg < -10 && footClearance > 0.04) {
+        // Flexing raised foot (勾脚): subtle toe lift (keep flat grounded plié toes flush!)
+        toeAngleDeg = Math.max(-14, (footPitchDeg + 10) * 0.32);
       }
       _qD.setFromAxisAngle(toeFlexAxis, toeAngleDeg * DEG2RAD);
       toeBone.quaternion.copy(bindToeQ).multiply(_qD);
     }
   };
 
-  applyLegChain('L', 'lThigh', 'lShin', 'lFoot', rig.lToeFlexAxis, _qActualLThigh, _qActualLCalf, _qActualLFoot);
-  applyLegChain('R', 'rThigh', 'rShin', 'rFoot', rig.rToeFlexAxis, _qActualRThigh, _qActualRCalf, _qActualRFoot);
+  applyLegChain('L', 'lThigh', 'lShin', 'lFoot', rig.lToeFlexAxis, lFootClearance, _qActualLThigh, _qActualLCalf, _qActualLFoot);
+  applyLegChain('R', 'rThigh', 'rShin', 'rFoot', rig.rToeFlexAxis, rFootClearance, _qActualRThigh, _qActualRCalf, _qActualRFoot);
 
   // 6. AUTOMATIC SLIPPER-SOLE GROUNDING (zero floating or floor-clipping across all 64 motions!)
   if (enableGroundLock && rig.leftFootContact && rig.rightFootContact) {
@@ -794,6 +899,8 @@ export function applyHandShapesToBip01(
   state: FingerAnimState,
   dt: number,
   immediate = false,
+  leftWave = 0,
+  rightWave = 0,
 ): void {
   const safeDt = Math.min(Math.max(dt, 0), 0.05);
 
@@ -801,8 +908,10 @@ export function applyHandShapesToBip01(
     chains: Record<FingerName, FingerBoneChain>,
     targetShape: HandShape,
     curMap: Record<FingerName, [number, number, number, number, number]>,
+    waveScalar: number,
   ) => {
     const spec = HAND_SHAPE_POSES[targetShape] ?? HAND_SHAPE_POSES.natural;
+    const clampedWave = Math.max(-1, Math.min(1, waveScalar));
 
     for (let i = 0; i < FINGER_NAMES.length; i++) {
       const fname = FINGER_NAMES[i];
@@ -820,6 +929,12 @@ export function applyHandShapesToBip01(
       cur[3] += (tgt.splay - cur[3]) * alpha;
       cur[4] += ((tgt.oppose ?? 0) - cur[4]) * alpha;
 
+      // Delicate proximal-to-distal silk finger ripple during active wrist motion (手腕带动手指)
+      const fingerWaveDeg =
+        fname === 'thumb' || Math.abs(clampedWave) < 0.01
+          ? 0
+          : clampedWave * (5.2 + i * 1.4);
+
       // Proximal phalanx (MCP): splay + thumb opposition + curl
       const b0 = chain.bones[0];
       if (b0) {
@@ -832,8 +947,9 @@ export function applyHandShapesToBip01(
           _qFingerOppose.setFromAxisAngle(chain.opposeAxis, cur[4] * DEG2RAD);
           b0.quaternion.multiply(_qFingerOppose);
         }
-        if (Math.abs(cur[0]) > 0.01) {
-          _qFingerCurl.setFromAxisAngle(chain.curlAxes[0], cur[0] * DEG2RAD);
+        const mcpCurl = cur[0] + fingerWaveDeg * 0.45;
+        if (Math.abs(mcpCurl) > 0.01) {
+          _qFingerCurl.setFromAxisAngle(chain.curlAxes[0], mcpCurl * DEG2RAD);
           b0.quaternion.multiply(_qFingerCurl);
         }
       }
@@ -842,8 +958,9 @@ export function applyHandShapesToBip01(
       const b1 = chain.bones[1];
       if (b1) {
         b1.quaternion.copy(chain.bindLocalQuats[1]);
-        if (Math.abs(cur[1]) > 0.01) {
-          _qFingerCurl.setFromAxisAngle(chain.curlAxes[1], cur[1] * DEG2RAD);
+        const pipCurl = cur[1] + fingerWaveDeg * 0.72;
+        if (Math.abs(pipCurl) > 0.01) {
+          _qFingerCurl.setFromAxisAngle(chain.curlAxes[1], pipCurl * DEG2RAD);
           b1.quaternion.multiply(_qFingerCurl);
         }
       }
@@ -852,16 +969,17 @@ export function applyHandShapesToBip01(
       const b2 = chain.bones[2];
       if (b2) {
         b2.quaternion.copy(chain.bindLocalQuats[2]);
-        if (Math.abs(cur[2]) > 0.01) {
-          _qFingerCurl.setFromAxisAngle(chain.curlAxes[2], cur[2] * DEG2RAD);
+        const dipCurl = cur[2] + fingerWaveDeg * 0.9;
+        if (Math.abs(dipCurl) > 0.01) {
+          _qFingerCurl.setFromAxisAngle(chain.curlAxes[2], dipCurl * DEG2RAD);
           b2.quaternion.multiply(_qFingerCurl);
         }
       }
     }
   };
 
-  updateSide(rig.leftFingers, leftShape, state.left);
-  updateSide(rig.rightFingers, rightShape, state.right);
+  updateSide(rig.leftFingers, leftShape, state.left, leftWave);
+  updateSide(rig.rightFingers, rightShape, state.right, rightWave);
 }
 
 /**

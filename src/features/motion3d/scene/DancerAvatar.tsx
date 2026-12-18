@@ -9,6 +9,7 @@ import { useFrame, useThree } from '@react-three/fiber';
 import * as THREE from 'three';
 import type { SampledPose } from '@/core/types';
 import { createDancerInstance, type DancerInstance } from './avatarAppearance';
+import { createDancerCostumeRig, type DancerCostumeRig } from './dancerCostume';
 import {
   applyLivingFaceToBip01,
   createLivingFaceState,
@@ -37,10 +38,11 @@ export interface DancerAvatarProps {
 
 /**
  * Lifelike, full-body rigged Chinese classical dancer (Microsoft Rocketbox Female_Adult_03, MIT)
- * restyled in authentic 月白/烟黛青 silk practice wear + 宫墙朱红 waist sash, driven by:
- * - World-space quaternion retargeting from the 19-joint ChinaDance skeleton (with ankle anti-clipping)
- * - Anatomically accurate 3-phalangeal 5-finger Chinese dance hand shapes (兰花掌/兰花指/虎口掌/拳/剑指/孔雀手)
- * - Continuous diaphragmatic breath & proximal-to-distal silk wave follow-through
+ * styled in authentic 新中式月白/烟黛青 sheer-sleeve silk practice attire, high-waist 宫墙朱红 brocade sash,
+ * sculpted classical chignon hair bun + celadon-jade hairpin, and real-time hybrid cloth practice gauze skirt:
+ * - World-space quaternion retargeting with grounded foot-sole leveling, 沉肩坠肘, & plié ankle separation
+ * - Anatomically accurate 3-phalangeal 5-finger Chinese dance hand shapes + wrist-to-finger silk follow-through
+ * - Continuous diaphragmatic breath & dynamic waist-led wave dynamics
  * - Choreographed "手眼相随 / 留头盯1点" single-source eyeball gaze, natural blinking & serene expression
  */
 export function DancerAvatar({
@@ -56,8 +58,10 @@ export function DancerAvatar({
   const { camera } = useThree();
 
   const [readyScene, setReadyScene] = useState<THREE.Object3D | null>(null);
+  const [costumeGroup, setCostumeGroup] = useState<THREE.Group | null>(null);
   const rigRef = useRef<Bip01Rig | null>(null);
   const instanceRef = useRef<DancerInstance | null>(null);
+  const costumeRef = useRef<DancerCostumeRig | null>(null);
   const lHandAnchorRef = useRef<THREE.Object3D | null>(null);
   const rHandAnchorRef = useRef<THREE.Object3D | null>(null);
 
@@ -76,7 +80,7 @@ export function DancerAvatar({
   onLoadedRef.current = onLoaded;
   onLoadErrorRef.current = onLoadError;
 
-  // Load & calibrate the rigged dancer once per mount
+  // Load, calibrate, attach classical hair bun + dynamic gauze skirt costume once per mount
   useEffect(() => {
     let cancelled = false;
 
@@ -87,12 +91,13 @@ export function DancerAvatar({
           return;
         }
         const rig = calibrateBip01Rig(instance.scene);
+        const costume = createDancerCostumeRig(rig, isDarkRef.current);
 
-        // Apply initial sampled pose, hand shapes & gaze immediately so A-pose never flashes
+        // Apply initial sampled pose, hand shapes, gaze, and skirt drape immediately so A-pose never flashes
         const initial = sampledRef.current;
         const living = stepLivingPose(initial, livingMotionRef.current, 0, false, 0);
         applyPoseToBip01(rig, living, true);
-        applyHandShapesToBip01(rig, living.hands.l, living.hands.r, fingerStateRef.current, 0, true);
+        applyHandShapesToBip01(rig, living.hands.l, living.hands.r, fingerStateRef.current, 0, true, 0, 0);
         applyLivingFaceToBip01(
           rig,
           living,
@@ -103,12 +108,15 @@ export function DancerAvatar({
           gazeRef.current,
           mirrorRef.current,
         );
+        costume.update(rig, 0, 0);
 
         instanceRef.current = instance;
         rigRef.current = rig;
+        costumeRef.current = costume;
         lHandAnchorRef.current = rig.lHandBone;
         rHandAnchorRef.current = rig.rHandBone;
         setReadyScene(instance.scene);
+        setCostumeGroup(costume.worldGroup);
         onLoadedRef.current?.();
       })
       .catch(() => {
@@ -122,6 +130,10 @@ export function DancerAvatar({
       rigRef.current = null;
       lHandAnchorRef.current = null;
       rHandAnchorRef.current = null;
+      if (costumeRef.current) {
+        costumeRef.current.dispose();
+        costumeRef.current = null;
+      }
       if (instanceRef.current) {
         instanceRef.current.dispose();
         instanceRef.current = null;
@@ -140,14 +152,15 @@ export function DancerAvatar({
       if (!mat) return;
       const mname = (mat.name || '').toLowerCase();
       if (mname.includes('opacity')) {
-        mat.color.set(isDark ? '#E4DFDB' : '#D8D2CD');
+        mat.color.set(isDark ? '#E6E0DC' : '#DBD5D0');
       } else if (mname.includes('head')) {
-        mat.envMapIntensity = isDark ? 0.4 : 0.34;
+        mat.envMapIntensity = isDark ? 0.36 : 0.3;
       } else {
-        mat.envMapIntensity = isDark ? 0.42 : 0.36;
+        mat.envMapIntensity = isDark ? 0.38 : 0.32;
       }
       mat.needsUpdate = true;
     });
+    costumeRef.current?.setTheme(isDark);
   }, [isDark, readyScene]);
 
   // Per-frame real-time animation (zero React state updates, zero heap allocations)
@@ -175,6 +188,8 @@ export function DancerAvatar({
       fingerStateRef.current,
       dt,
       false,
+      livingMotionRef.current.lFingerWave,
+      livingMotionRef.current.rFingerWave,
     );
     applyLivingFaceToBip01(
       rig,
@@ -186,6 +201,7 @@ export function DancerAvatar({
       gazeRef.current,
       mirrorRef.current,
     );
+    costumeRef.current?.update(rig, dt, elapsed);
   });
 
   if (!readyScene) {
@@ -195,8 +211,9 @@ export function DancerAvatar({
   return (
     <>
       <primitive object={readyScene} />
-      <RibbonTrail anchorRef={lHandAnchorRef} visible={showRibbons} isDark={isDark} tint="ivory" />
-      <RibbonTrail anchorRef={rHandAnchorRef} visible={showRibbons} isDark={isDark} tint="ivory" />
+      {costumeGroup && <primitive object={costumeGroup} />}
+      <RibbonTrail anchorRef={lHandAnchorRef} visible={showRibbons} isDark={isDark} tint="silk" />
+      <RibbonTrail anchorRef={rHandAnchorRef} visible={showRibbons} isDark={isDark} tint="silk" />
     </>
   );
 }

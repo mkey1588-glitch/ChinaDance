@@ -10,25 +10,25 @@ const DEG2RAD = Math.PI / 180;
  * 以腰带臂、以臂带肘、以肘带腕 (tight core for beat accuracy, silk-smooth distal follow-through).
  */
 const JOINT_FOLLOW_RATE: Record<JointName, number> = {
-  pelvis: 28,
-  spine: 26,
-  chest: 24,
-  neck: 20,
-  head: 17,
-  lShoulder: 22,
-  lUpperArm: 22,
-  lForearm: 18,
-  lHand: 14,
-  rShoulder: 22,
-  rUpperArm: 22,
-  rForearm: 18,
-  rHand: 14,
-  lThigh: 28,
-  lShin: 28,
-  lFoot: 28,
-  rThigh: 28,
-  rShin: 28,
-  rFoot: 28,
+  pelvis: 26,
+  spine: 23,
+  chest: 20,
+  neck: 17,
+  head: 15,
+  lShoulder: 21,
+  lUpperArm: 19,
+  lForearm: 15,
+  lHand: 11.5,
+  rShoulder: 21,
+  rUpperArm: 19,
+  rForearm: 15,
+  rHand: 11.5,
+  lThigh: 27,
+  lShin: 27,
+  lFoot: 27,
+  rThigh: 27,
+  rShin: 27,
+  rFoot: 27,
 };
 
 export interface LivingMotionState {
@@ -36,6 +36,17 @@ export interface LivingMotionState {
   smoothedPose: Record<JointName, [number, number, number]>;
   smoothedRootPos: [number, number, number];
   smoothedRootRotY: number;
+  prevLForeX: number;
+  prevLForeZ: number;
+  prevRForeX: number;
+  prevRForeZ: number;
+  lWristLagX: number;
+  lWristLagZ: number;
+  rWristLagX: number;
+  rWristLagZ: number;
+  /** Normalized left/right dynamic finger silk-wave scalar in [-1, 1] for applyHandShapesToBip01. */
+  lFingerWave: number;
+  rFingerWave: number;
   outputPose: Pose;
   outputSampled: SampledPose;
 }
@@ -52,6 +63,16 @@ export function createLivingMotionState(): LivingMotionState {
     smoothedPose,
     smoothedRootPos: [0, 0, 0],
     smoothedRootRotY: 0,
+    prevLForeX: 0,
+    prevLForeZ: 0,
+    prevRForeX: 0,
+    prevRForeZ: 0,
+    lWristLagX: 0,
+    lWristLagZ: 0,
+    rWristLagX: 0,
+    rWristLagZ: 0,
+    lFingerWave: 0,
+    rFingerWave: 0,
     outputPose,
     outputSampled: {
       pose: outputPose,
@@ -113,6 +134,16 @@ export function stepLivingPose(
     state.smoothedRootPos[1] = target.root.pos[1];
     state.smoothedRootPos[2] = target.root.pos[2];
     state.smoothedRootRotY = target.root.rotY;
+    state.prevLForeX = state.smoothedPose.lUpperArm[0] + state.smoothedPose.lForearm[0];
+    state.prevLForeZ = state.smoothedPose.lUpperArm[2] + state.smoothedPose.lForearm[2];
+    state.prevRForeX = state.smoothedPose.rUpperArm[0] + state.smoothedPose.rForearm[0];
+    state.prevRForeZ = state.smoothedPose.rUpperArm[2] + state.smoothedPose.rForearm[2];
+    state.lWristLagX = 0;
+    state.lWristLagZ = 0;
+    state.rWristLagX = 0;
+    state.rWristLagZ = 0;
+    state.lFingerWave = 0;
+    state.rFingerWave = 0;
     state.initialized = true;
   } else {
     const rootAlpha = 1 - Math.exp(-26 * safeDt);
@@ -132,6 +163,37 @@ export function stepLivingPose(
       s[1] += (ty - s[1]) * alpha;
       s[2] += (tz - s[2]) * alpha;
     }
+
+    // Proximal-to-distal Chinese dance wrist & finger silk follow-through (以臂带肘、以腕领手、手腕带动手指)
+    const curLForeX = state.smoothedPose.lUpperArm[0] + state.smoothedPose.lForearm[0];
+    const curLForeZ = state.smoothedPose.lUpperArm[2] + state.smoothedPose.lForearm[2];
+    const curRForeX = state.smoothedPose.rUpperArm[0] + state.smoothedPose.rForearm[0];
+    const curRForeZ = state.smoothedPose.rUpperArm[2] + state.smoothedPose.rForearm[2];
+
+    const invDt = 1 / Math.max(safeDt, 0.008);
+    const lVelX = (curLForeX - state.prevLForeX) * invDt;
+    const lVelZ = (curLForeZ - state.prevLForeZ) * invDt;
+    const rVelX = (curRForeX - state.prevRForeX) * invDt;
+    const rVelZ = (curRForeZ - state.prevRForeZ) * invDt;
+
+    state.prevLForeX = curLForeX;
+    state.prevLForeZ = curLForeZ;
+    state.prevRForeX = curRForeX;
+    state.prevRForeZ = curRForeZ;
+
+    // Gentle bounded inertial drag (wrist trails opposite arm acceleration smoothly, <= 4.5 deg)
+    const clampLag = (v: number) => Math.max(-4.5, Math.min(4.5, v));
+    const lagAlpha = 1 - Math.exp(-9.5 * safeDt);
+    state.lWristLagX += (clampLag(-lVelX * 0.032) - state.lWristLagX) * lagAlpha;
+    state.lWristLagZ += (clampLag(-lVelZ * 0.028) - state.lWristLagZ) * lagAlpha;
+    state.rWristLagX += (clampLag(-rVelX * 0.032) - state.rWristLagX) * lagAlpha;
+    state.rWristLagZ += (clampLag(-rVelZ * 0.028) - state.rWristLagZ) * lagAlpha;
+
+    const waveAlpha = 1 - Math.exp(-7.5 * safeDt);
+    const lWaveTarget = Math.max(-1, Math.min(1, (-lVelX * 0.007 - lVelZ * 0.006)));
+    const rWaveTarget = Math.max(-1, Math.min(1, (-rVelX * 0.007 + rVelZ * 0.006)));
+    state.lFingerWave += (lWaveTarget - state.lFingerWave) * waveAlpha;
+    state.rFingerWave += (rWaveTarget - state.rFingerWave) * waveAlpha;
   }
 
   // Copy smoothed base into outputPose
@@ -141,6 +203,14 @@ export function stepLivingPose(
     out[0] = s[0];
     out[1] = s[1];
     out[2] = s[2];
+  }
+
+  // Inject delicate wrist silk drag while actively dancing
+  if (playing) {
+    state.outputPose.lHand![0] += state.lWristLagX;
+    state.outputPose.lHand![2] += state.lWristLagZ;
+    state.outputPose.rHand![0] += state.rWristLagX;
+    state.outputPose.rHand![2] += state.rWristLagZ;
   }
 
   // Subtle living diaphragmatic breath (气韵呼吸, ~14 breaths/min) + poise micro-life
@@ -472,13 +542,15 @@ export function applyLivingFaceToBip01(
     setMorph(meshes, 'AK_17_EyeLookUpLeft', 0);
     setMorph(meshes, 'AK_18_EyeLookUpRight', 0);
 
-    // Gentle classical dancer warm serene Duchenne smile + soft cheek warmth
+    // Gentle classical dancer warm serene Duchenne smile + soft cheek & lower-lid eye smile warmth
     setMorph(meshes, 'AK_44_MouthSmileLeft', faceState.smileWeight);
     setMorph(meshes, 'AK_45_MouthSmileRight', faceState.smileWeight);
-    setMorph(meshes, 'AK_07_CheekSquintLeft', faceState.smileWeight * 0.34);
-    setMorph(meshes, 'AK_08_CheekSquintRight', faceState.smileWeight * 0.34);
-    setMorph(meshes, 'AK_28_MouthDimpleLeft', faceState.smileWeight * 0.14);
-    setMorph(meshes, 'AK_29_MouthDimpleRight', faceState.smileWeight * 0.14);
+    setMorph(meshes, 'AK_07_CheekSquintLeft', faceState.smileWeight * 0.42);
+    setMorph(meshes, 'AK_08_CheekSquintRight', faceState.smileWeight * 0.42);
+    setMorph(meshes, 'AK_19_EyeSquintLeft', faceState.smileWeight * 0.18);
+    setMorph(meshes, 'AK_20_EyeSquintRight', faceState.smileWeight * 0.18);
+    setMorph(meshes, 'AK_28_MouthDimpleLeft', faceState.smileWeight * 0.16);
+    setMorph(meshes, 'AK_29_MouthDimpleRight', faceState.smileWeight * 0.16);
 
     // Balanced radiant outer+inner brow poise ONLY on lifted 提/仰 moments (never sad inner-only AU1!)
     setMorph(meshes, 'AK_04_BrowOuterUpLeft', faceState.browLiftWeight);

@@ -2,66 +2,166 @@ import { useEffect, useMemo, useRef, type MutableRefObject, type ReactElement } 
 import { useFrame } from '@react-three/fiber';
 import * as THREE from 'three';
 
-const TRAIL_SEGMENTS = 24;
-const SEGMENT_REST_LEN = 0.032; // ~0.74 m authentic practice water-sleeve silk drape
-const RIBBON_HALF_WIDTH = 0.048;
+const TRAIL_SEGMENTS = 26;
+const SEGMENT_REST_LEN = 0.036; // ~0.90 m full classical practice water-sleeve silk drape
+const RIBBON_HALF_WIDTH = 0.068;
 
 export interface RibbonTrailProps {
   anchorRef: MutableRefObject<THREE.Object3D | null>;
   visible: boolean;
   isDark: boolean;
-  tint?: 'ivory' | 'vermilion';
+  tint?: 'silk' | 'ivory' | 'vermilion';
 }
 
-function createSilkAlphaTexture(): THREE.CanvasTexture | null {
-  if (typeof document === 'undefined') return null;
-  const w = 64;
-  const h = 256;
-  const canvas = document.createElement('canvas');
-  canvas.width = w;
-  canvas.height = h;
-  const ctx = canvas.getContext('2d');
-  if (!ctx) return null;
+function smoothstep(edge0: number, edge1: number, x: number): number {
+  const t = Math.max(0, Math.min(1, (x - edge0) / (edge1 - edge0)));
+  return t * t * (3 - 2 * t);
+}
 
-  const img = ctx.createImageData(w, h);
-  const d = img.data;
+/**
+ * Generates paired color + alpha silk chiffon textures for 水袖 (water-sleeves) that read
+ * unmistakably, luminously, and poetically on BOTH Light xuan-paper (#F4EFE5) and Dark ink (#1A1815) themes:
+ * - Light theme: 烟黛青 (misty indigo-celadon) silk edges + 青瓷月白 luminous center + 宫墙霞红 painterly tip ombré
+ * - Dark theme: luminous 月白真丝 + 青碧丝光 shimmer + 绛霞珊瑚 tip glow
+ */
+function createWaterSleeveTextures(
+  isDark: boolean,
+  tint: 'silk' | 'ivory' | 'vermilion',
+): {
+  colorMap: THREE.CanvasTexture | null;
+  alphaMap: THREE.CanvasTexture | null;
+} {
+  if (typeof document === 'undefined') return { colorMap: null, alphaMap: null };
+  const w = 128;
+  const h = 256;
+
+  const cCanvas = document.createElement('canvas');
+  cCanvas.width = w;
+  cCanvas.height = h;
+  const cCtx = cCanvas.getContext('2d');
+
+  const aCanvas = document.createElement('canvas');
+  aCanvas.width = w;
+  aCanvas.height = h;
+  const aCtx = aCanvas.getContext('2d');
+  if (!cCtx || !aCtx) return { colorMap: null, alphaMap: null };
+
+  const cImg = cCtx.createImageData(w, h);
+  const aImg = aCtx.createImageData(w, h);
+  const cd = cImg.data;
+  const ad = aImg.data;
+
   for (let y = 0; y < h; y++) {
-    // flipY = false below, so y=0 corresponds directly to uv.y=0 (wrist anchor)
-    // and y=h-1 corresponds to uv.y=1 (gossamer trailing silk tip).
+    // flipY = false: y=0 -> v=0 (wrist cuff), y=h-1 -> v=1 (trailing silk tip)
     const v = y / (h - 1);
-    const wristAttach = Math.min(1, 0.35 + v * 10);
-    const tipFade = Math.pow(1 - v, 2.3);
-    const along = wristAttach * tipFade;
+    const wristAttach = smoothstep(0.0, 0.09, v) * 0.72 + 0.28;
+    // Graceful translucent silk longevity through 68% of length, feathering into airy mist at tip
+    const tipFade = 1 - smoothstep(0.58, 1.0, v) * 0.92 - Math.pow(v, 3.0) * 0.08;
+    const along = wristAttach * Math.max(0, tipFade);
+
     for (let x = 0; x < w; x++) {
       const u = x / (w - 1);
-      const edge = Math.sin(u * Math.PI);
-      const across = Math.pow(edge, 0.55);
-      // Three.js alphaMap reads the GREEN channel (RGB luminance)
-      const a = Math.max(0, Math.min(255, Math.round(along * across * 255)));
+      const edgeDist = Math.min(u, 1 - u); // 0 at edge, 0.5 at center
+      const softRim = smoothstep(0.03, 0.14, edgeDist) * (1 - smoothstep(0.14, 0.28, edgeDist));
+      const acrossFeather = Math.pow(Math.sin(u * Math.PI), 0.72);
+      // Gossamer silk weave luster & soft longitudinal folds
+      const shimmer =
+        0.93 +
+        0.07 * Math.sin(u * Math.PI * 5 + v * 7.5) +
+        0.035 * Math.cos(u * Math.PI * 13 - v * 11.0);
+
+      let r: number;
+      let g: number;
+      let b: number;
+
+      if (tint === 'vermilion') {
+        r = isDark ? 242 : 200;
+        g = isDark ? 108 : 34;
+        b = isDark ? 124 : 58;
+      } else if (isDark) {
+        // Dark ink stage: glowing 月白真丝 -> 浅青碧 -> 霞珊瑚
+        const tMid = smoothstep(0.12, 0.62, v);
+        const tTip = smoothstep(0.54, 0.96, v);
+        r = 248 * (1 - tMid) + 154 * tMid;
+        g = 244 * (1 - tMid) + 208 * tMid;
+        b = 238 * (1 - tMid) + 226 * tMid;
+
+        r = r * (1 - tTip) + 238 * tTip;
+        g = g * (1 - tTip) + 120 * tTip;
+        b = b * (1 - tTip) + 138 * tTip;
+
+        // Soft luminous silk rim shimmer
+        r = r + (255 - r) * softRim * 0.28;
+        g = g + (252 - g) * softRim * 0.28;
+        b = b + (248 - b) * softRim * 0.28;
+      } else {
+        // Light 宣纸 studio: poetic ethereal 青瓷雾蓝 -> 烟霞淡青 -> 淡朱霞红 (soft feathery chiffon, ZERO stiff paper border!)
+        const tMid = smoothstep(0.08, 0.54, v);
+        const tTip = smoothstep(0.46, 0.92, v);
+        // Starts luminous pale celadon-mist #B4CFD9 -> soft painterly celadon #6F9EB0 -> dreamy coral-vermilion mist #CF6274
+        r = 180 * (1 - tMid) + 110 * tMid;
+        g = 207 * (1 - tMid) + 158 * tMid;
+        b = 217 * (1 - tMid) + 176 * tMid;
+
+        r = r * (1 - tTip) + 210 * tTip;
+        g = g * (1 - tTip) + 94 * tTip;
+        b = b * (1 - tTip) + 112 * tTip;
+
+        // Gentle watercolor edge blush (soft celadon tint, NO hard dark outline!)
+        const edgeTint = softRim * 0.22;
+        r = r * (1 - edgeTint) + 74 * edgeTint;
+        g = g * (1 - edgeTint) + 118 * edgeTint;
+        b = b * (1 - edgeTint) + 138 * edgeTint;
+
+        // Brighter luminous silk center highlight
+        const centerSilk = Math.pow(Math.sin(u * Math.PI), 2.2) * (1 - tTip * 0.35) * 0.32;
+        r = r + (248 - r) * centerSilk;
+        g = g + (250 - g) * centerSilk;
+        b = b + (251 - b) * centerSilk;
+      }
+
       const idx = (y * w + x) * 4;
-      d[idx] = a;
-      d[idx + 1] = a;
-      d[idx + 2] = a;
-      d[idx + 3] = 255;
+      cd[idx] = Math.max(0, Math.min(255, Math.round(r * shimmer)));
+      cd[idx + 1] = Math.max(0, Math.min(255, Math.round(g * shimmer)));
+      cd[idx + 2] = Math.max(0, Math.min(255, Math.round(b * shimmer)));
+      cd[idx + 3] = 255;
+
+      const aByte = Math.max(0, Math.min(255, Math.round(along * acrossFeather * 255)));
+      ad[idx] = aByte;
+      ad[idx + 1] = aByte;
+      ad[idx + 2] = aByte;
+      ad[idx + 3] = 255;
     }
   }
-  ctx.putImageData(img, 0, 0);
-  const tex = new THREE.CanvasTexture(canvas);
-  tex.flipY = false;
-  tex.needsUpdate = true;
-  return tex;
+
+  cCtx.putImageData(cImg, 0, 0);
+  aCtx.putImageData(aImg, 0, 0);
+
+  const colorMap = new THREE.CanvasTexture(cCanvas);
+  colorMap.flipY = false;
+  colorMap.colorSpace = THREE.SRGBColorSpace;
+  colorMap.anisotropy = 4;
+  colorMap.needsUpdate = true;
+
+  const alphaMap = new THREE.CanvasTexture(aCanvas);
+  alphaMap.flipY = false;
+  alphaMap.colorSpace = THREE.NoColorSpace;
+  alphaMap.anisotropy = 4;
+  alphaMap.needsUpdate = true;
+
+  return { colorMap, alphaMap };
 }
 
 /**
  * Flowing 水袖 (water-sleeve) translucent silk ribbon trailing a wrist bone in world space.
  * Uses inextensible Verlet silk physics so sleeves never collapse to zero length when poised,
- * reset cleanly on seek/mirror teleports, and drape without twist pinches.
+ * reset cleanly on seek/mirror teleports, and read poetically on BOTH Light and Dark themes.
  */
 export function RibbonTrail({
   anchorRef,
   visible,
   isDark,
-  tint = 'ivory',
+  tint = 'silk',
 }: RibbonTrailProps): ReactElement {
   const meshRef = useRef<THREE.Mesh>(null);
   const initializedRef = useRef(false);
@@ -79,42 +179,16 @@ export function RibbonTrail({
   const scratchUp = useRef(new THREE.Vector3(0, 1, 0));
   const scratchFwd = useRef(new THREE.Vector3(0, 0, 1));
 
-  const { geometry, material, alphaTex } = useMemo(() => {
+  const { geometry, material, colorMap, alphaMap } = useMemo(() => {
     const geom = new THREE.BufferGeometry();
     const vertexCount = TRAIL_SEGMENTS * 2;
     const positions = new Float32Array(vertexCount * 3);
-    const colors = new Float32Array(vertexCount * 3);
     const uvs = new Float32Array(vertexCount * 2);
     const indices: number[] = [];
 
-    const baseColor = new THREE.Color(
-      tint === 'vermilion'
-        ? isDark
-          ? '#EF6B7C'
-          : '#C8102E'
-        : isDark
-          ? '#F8F3EA'
-          : '#EEF4F5',
-    );
-    const midColor = new THREE.Color(isDark ? '#B2D2E2' : '#9CC0CE');
-    const tipColor = new THREE.Color(isDark ? '#EB6D7E' : '#D45266');
-    const c = new THREE.Color();
-
     for (let i = 0; i < TRAIL_SEGMENTS; i++) {
       const frac = i / (TRAIL_SEGMENTS - 1);
-      if (frac < 0.62) {
-        c.copy(baseColor).lerp(midColor, (frac / 0.62) * 0.58);
-      } else {
-        c.copy(baseColor)
-          .lerp(midColor, 0.58)
-          .lerp(tipColor, ((frac - 0.62) / 0.38) * 0.52);
-      }
       for (let s = 0; s < 2; s++) {
-        const idx = (i * 2 + s) * 3;
-        colors[idx] = c.r;
-        colors[idx + 1] = c.g;
-        colors[idx + 2] = c.b;
-
         const uvIdx = (i * 2 + s) * 2;
         uvs[uvIdx] = s;
         uvs[uvIdx + 1] = frac;
@@ -129,30 +203,31 @@ export function RibbonTrail({
     }
 
     geom.setAttribute('position', new THREE.BufferAttribute(positions, 3));
-    geom.setAttribute('color', new THREE.BufferAttribute(colors, 3));
     geom.setAttribute('uv', new THREE.BufferAttribute(uvs, 2));
     geom.setIndex(indices);
 
-    const aTex = createSilkAlphaTexture();
+    const { colorMap: cTex, alphaMap: aTex } = createWaterSleeveTextures(isDark, tint);
     const mat = new THREE.MeshBasicMaterial({
-      vertexColors: true,
+      map: cTex ?? undefined,
       alphaMap: aTex ?? undefined,
+      color: new THREE.Color('#FFFFFF'),
       transparent: true,
-      opacity: isDark ? 0.78 : 0.74,
+      opacity: isDark ? 0.82 : 0.78,
       side: THREE.DoubleSide,
       depthWrite: false,
     });
 
-    return { geometry: geom, material: mat, alphaTex: aTex };
+    return { geometry: geom, material: mat, colorMap: cTex, alphaMap: aTex };
   }, [isDark, tint]);
 
   useEffect(() => {
     return () => {
       geometry.dispose();
       material.dispose();
-      alphaTex?.dispose();
+      colorMap?.dispose();
+      alphaMap?.dispose();
     };
-  }, [geometry, material, alphaTex]);
+  }, [geometry, material, colorMap, alphaMap]);
 
   useEffect(() => {
     if (!visible) {
@@ -175,10 +250,12 @@ export function RibbonTrail({
 
     const resetDrape = () => {
       for (let i = 0; i < TRAIL_SEGMENTS; i++) {
-        const y = Math.max(0.025, head.y - i * SEGMENT_REST_LEN * 0.92);
-        const z = head.z - i * SEGMENT_REST_LEN * 0.34;
-        pts[i].set(head.x, y, z);
-        prevPts[i].set(head.x, y, z);
+        const frac = i / (TRAIL_SEGMENTS - 1);
+        const y = Math.max(0.03, head.y - i * SEGMENT_REST_LEN * 0.88);
+        const swayX = Math.sin(frac * Math.PI * 1.1) * 0.06 * (head.x >= 0 ? 1 : -1);
+        const z = head.z - i * SEGMENT_REST_LEN * 0.36;
+        pts[i].set(head.x + swayX, y, z);
+        prevPts[i].set(head.x + swayX, y, z);
       }
       initializedRef.current = true;
     };
@@ -191,8 +268,8 @@ export function RibbonTrail({
       pts[0].copy(head);
       prevPts[0].copy(head);
 
-      // Verlet integration with silky air drag, soft gravity, and delicate flutter
-      const damping = Math.pow(0.86, dt * 60);
+      // Verlet integration with silky air drag, soft gravity, and poetic studio breeze wave
+      const damping = Math.pow(0.87, dt * 60);
       for (let i = 1; i < TRAIL_SEGMENTS; i++) {
         const frac = i / (TRAIL_SEGMENTS - 1);
         const cur = pts[i];
@@ -204,16 +281,16 @@ export function RibbonTrail({
 
         prev.copy(cur);
 
-        // Soft silk gravity + gentle studio breeze wave
-        const flutterX = Math.sin(elapsed * 2.8 - i * 0.34) * 0.42 * frac;
-        const flutterZ = Math.cos(elapsed * 2.2 - i * 0.3) * 0.34 * frac - 0.12 * frac;
+        // Soft silk gravity + billowing breeze (drapes cleanly downward even when wrists are poised)
+        const flutterX = Math.sin(elapsed * 2.5 - i * 0.34) * 0.42 * frac;
+        const flutterZ = Math.cos(elapsed * 2.0 - i * 0.3) * 0.32 * frac - 0.14 * frac;
         cur.x += vx + flutterX * dtSq;
-        cur.y += vy - 1.15 * dtSq;
+        cur.y += vy - 1.85 * dtSq;
         cur.z += vz + flutterZ * dtSq;
       }
 
-      // Two-pass inextensible silk distance constraint (preserves full sleeve drape at all speeds!)
-      for (let iter = 0; iter < 2; iter++) {
+      // Three-pass inextensible silk distance constraint (preserves full billowing sleeve at all speeds!)
+      for (let iter = 0; iter < 3; iter++) {
         pts[0].copy(head);
         for (let i = 1; i < TRAIL_SEGMENTS; i++) {
           const a = pts[i - 1];
@@ -228,7 +305,7 @@ export function RibbonTrail({
           } else {
             b.set(a.x, a.y - SEGMENT_REST_LEN, a.z - 0.005);
           }
-          if (b.y < 0.02) b.y = 0.02;
+          if (b.y < 0.025) b.y = 0.025;
         }
       }
     }
@@ -251,7 +328,7 @@ export function RibbonTrail({
         tan.normalize();
       }
 
-      // Choose twist-free reference axis even when sleeve hangs vertically downward
+      // Twist-free reference axis even when sleeve hangs vertically downward
       if (Math.abs(tan.y) > 0.86) {
         side.crossVectors(tan, fwd);
       } else {
@@ -268,10 +345,11 @@ export function RibbonTrail({
       prevSide.copy(side);
 
       const frac = i / (TRAIL_SEGMENTS - 1);
+      // Graceful flared classical water-sleeve bell profile (narrow at wrist cuff, blossoming broadly through body!)
       const halfW =
         RIBBON_HALF_WIDTH *
-        (0.42 + 0.78 * Math.sin(frac * Math.PI * 0.88)) *
-        (1 - frac * 0.68);
+        (0.38 + 0.92 * Math.sin(frac * Math.PI * 0.78)) *
+        (1 - Math.pow(frac, 2.2) * 0.45);
 
       const p = pts[i];
       const baseIdx = i * 6;
@@ -287,5 +365,14 @@ export function RibbonTrail({
     geometry.computeBoundingSphere();
   });
 
-  return <mesh ref={meshRef} geometry={geometry} material={material} visible={visible} frustumCulled={false} />;
+  return (
+    <mesh
+      ref={meshRef}
+      geometry={geometry}
+      material={material}
+      visible={visible}
+      frustumCulled={false}
+      renderOrder={4}
+    />
+  );
 }
