@@ -600,6 +600,32 @@ export function getActiveCue(
 }
 
 /**
+ * Returns the choreographed gaze instruction (`PoseKey.gaze`) active at beat `tBeats`,
+ * picking the nearest preceding keyframe (or closest keyframe near transitions) so
+ * eye-gaze animation honors authentic Chinese dance "手眼相随 / 留头甩头" direction.
+ */
+export function getActiveGaze(motion: Motion, tBeats: number): string | undefined {
+  if (!motion.keys || motion.keys.length === 0) return undefined;
+  const t =
+    motion.beats > 0
+      ? motion.loop
+        ? ((tBeats % motion.beats) + motion.beats) % motion.beats
+        : Math.max(0, Math.min(motion.beats, tBeats))
+      : 0;
+
+  let activeGaze: string | undefined = motion.keys[0].gaze;
+  let activeT = -Infinity;
+  for (let i = 0; i < motion.keys.length; i++) {
+    const k = motion.keys[i];
+    if (k.gaze && k.t <= t + 0.15 && k.t >= activeT) {
+      activeT = k.t;
+      activeGaze = k.gaze;
+    }
+  }
+  return activeGaze;
+}
+
+/**
  * Selects the most expressive keyframe timestamp (max total joint rotation magnitude)
  * for static thumbnail previews when no explicit `t` is given.
  */

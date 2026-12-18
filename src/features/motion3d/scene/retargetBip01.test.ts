@@ -5,8 +5,9 @@ import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js';
 import { beforeAll, describe, expect, it } from 'vitest';
 import type { HandShape, Pose, SampledPose } from '@/core/types';
-import { allMotions } from '@/content/motions';
-import { samplePose } from '../kinematics';
+import { allMotions, getMotion } from '@/content/motions';
+import { getActiveGaze, samplePose } from '../kinematics';
+import { stripWristBraceletTriangles } from './avatarAppearance';
 import {
   applyLivingFaceToBip01,
   createLivingFaceState,
@@ -205,6 +206,65 @@ describe('retargetBip01: Chinese dance hand shapes & 64-motion grounding stress 
     expect(kongqueMid).toBeGreaterThan(kongqueIdx + 0.015);
   });
 
+  it('pinches thumb cleanly inward toward palm/index on BOTH left and right hands (no inverted thumb axis)', () => {
+    const fState = createFingerAnimState();
+    applyPoseToBip01(rig, makeSampled({}), true);
+
+    const tipDist = (side: 'L' | 'R', shape: HandShape, fingerIdx: number): number => {
+      applyHandShapesToBip01(rig, shape, shape, fState, 0.016, true);
+      rig.rootObject.updateMatrixWorld(true);
+      const thumbTip = getBip01JointWorldPos(rig, `Bip01_${side}_Finger02`)!;
+      const otherTip = getBip01JointWorldPos(rig, `Bip01_${side}_Finger${fingerIdx}2`)!;
+      return thumbTip.distanceTo(otherTip);
+    };
+
+    // On BOTH L and R hands, kongque pinches thumb+index MUCH closer than open hukouzhang
+    for (const side of ['L', 'R'] as const) {
+      const kqPinch = tipDist(side, 'kongque', 1);
+      const hkOpen = tipDist(side, 'hukouzhang', 1);
+      expect(kqPinch, `${side} kongque thumb-index pinch`).toBeLessThan(hkOpen - 0.03);
+
+      // On BOTH L and R hands, lanhuazhi draws thumb+middle closer than open hukouzhang
+      const lhzPinch = tipDist(side, 'lanhuazhi', 2);
+      const hkMid = tipDist(side, 'hukouzhang', 2);
+      expect(lhzPinch, `${side} lanhuazhi thumb-middle pinch`).toBeLessThan(hkMid - 0.03);
+    }
+  });
+
+  it('prevents ankle/foot self-collision in deep turned-out plié (jx-dun) while preserving staggered steps', () => {
+    const dun = getMotion('jx-dun')!;
+    applyPoseToBip01(rig, samplePose(dun, 4), true);
+    const lFootDun = getBip01JointWorldPos(rig, 'Bip01_L_Foot')!;
+    const rFootDun = getBip01JointWorldPos(rig, 'Bip01_R_Foot')!;
+    // Heels sit cleanly side-by-side (lFoot.x strictly left/+X of rFoot.x by >= 8cm, NEVER crossed!)
+    expect(lFootDun.x - rFootDun.x).toBeGreaterThan(0.08);
+
+    // Staggered front/back steps like pos-dingzi keep their natural front/back depth separation
+    const dingzi = getMotion('pos-dingzi')!;
+    applyPoseToBip01(rig, samplePose(dingzi, 0), true);
+    const lFootDz = getBip01JointWorldPos(rig, 'Bip01_L_Foot')!;
+    const rFootDz = getBip01JointWorldPos(rig, 'Bip01_R_Foot')!;
+    expect(Math.abs(rFootDz.z - lFootDz.z)).toBeGreaterThan(0.15);
+  });
+
+  it('strips isolated casual wrist bracelet triangles cleanly while preserving body geometry', () => {
+    let bodyMesh: THREE.SkinnedMesh | null = null;
+    rig.rootObject.traverse((o) => {
+      const sm = o as THREE.SkinnedMesh;
+      if (sm.isSkinnedMesh && (sm.material as THREE.Material)?.name?.toLowerCase().includes('body')) {
+        bodyMesh = sm;
+      }
+    });
+    expect(bodyMesh).not.toBeNull();
+    const geomClone = bodyMesh!.geometry.clone();
+    const beforeTris = geomClone.getIndex()!.count / 3;
+    const removed = stripWristBraceletTriangles(geomClone);
+    const afterTris = geomClone.getIndex()!.count / 3;
+    expect(removed).toBeGreaterThan(80);
+    expect(afterTris).toBeGreaterThan(beforeTris * 0.9);
+    geomClone.dispose();
+  });
+
   it('retargets all 64 production motions with finite transforms and clean floor grounding', () => {
     const fState = createFingerAnimState();
     const vHeel = new THREE.Vector3();
@@ -271,22 +331,74 @@ describe('livingMotion: natural breathing, follow-through, blinking & gaze bound
     expect(jumped.pose.lUpperArm![0]).toBeCloseTo(-120, 5);
   });
 
-  it('animates natural blinking, serene smile, and anatomically clamped eye gaze', () => {
+  it('animates natural blinking, serene smile, single-source eyeball gaze (zero EyeLook morph double-rotation), and choreographed gaze', () => {
     const faceState = createLivingFaceState();
     const camPos = new THREE.Vector3(0, 1.3, 3.2);
-    const raisedPose = makeSampled({ lUpperArm: [-60, 0, 110], lForearm: [-35, 0, 0] });
-    applyPoseToBip01(rig, raisedPose, true);
+    const shanbang = getMotion('arm-shanbang')!;
+    const sbPose = samplePose(shanbang, 0);
+    applyPoseToBip01(rig, sbPose, true);
 
+    // 1. Symmetric front-gaze 山膀 ("平视1点") stays centered & calm (never stares sideways at a random wrist!)
+    const frontGaze = getActiveGaze(shanbang, 0);
+    expect(frontGaze).toBeTruthy();
     let sawBlink = false;
     for (let i = 0; i < 300; i++) {
-      applyLivingFaceToBip01(rig, raisedPose, faceState, 0.03, i * 0.03, camPos);
-      expect(Math.abs(faceState.eyeYawDeg)).toBeLessThanOrEqual(11.01);
-      expect(faceState.eyePitchDeg).toBeGreaterThanOrEqual(-7.01);
-      expect(faceState.eyePitchDeg).toBeLessThanOrEqual(8.01);
-      expect(faceState.smileWeight).toBeGreaterThan(0.05);
-      expect(faceState.smileWeight).toBeLessThan(0.4);
+      applyLivingFaceToBip01(rig, sbPose, faceState, 0.03, i * 0.03, camPos, frontGaze, false);
+      expect(Math.abs(faceState.eyeYawDeg)).toBeLessThan(3.0);
+      expect(faceState.eyePitchDeg).toBeGreaterThanOrEqual(-6.01);
+      expect(faceState.eyePitchDeg).toBeLessThanOrEqual(7.01);
+      expect(faceState.smileWeight).toBeGreaterThan(0.1);
+      expect(faceState.smileWeight).toBeLessThan(0.38);
       if (faceState.blinkPhase >= 0) sawBlink = true;
     }
     expect(sawBlink).toBe(true);
+
+    // 2. Verify zero ARKit EyeLook morph double-rotation on eyeball vertices & no sad inner-brow furrow
+    const headMesh = rig.morphMeshes[0];
+    const getMorph = (name: string) => {
+      const idx = headMesh.morphTargetDictionary![name];
+      return idx !== undefined ? headMesh.morphTargetInfluences![idx] : 0;
+    };
+    for (const m of [
+      'AK_11_EyeLookDownLeft',
+      'AK_12_EyeLookDownRight',
+      'AK_13_EyeLookInLeft',
+      'AK_14_EyeLookInRight',
+      'AK_15_EyeLookOutLeft',
+      'AK_16_EyeLookOutRight',
+      'AK_17_EyeLookUpLeft',
+      'AK_18_EyeLookUpRight',
+    ]) {
+      expect(getMorph(m), `${m} must stay 0`).toBe(0);
+    }
+    expect(getMorph('AK_03_BrowInnerUp')).toBeLessThan(0.03);
+
+    // 3. Choreographed "随左手看8点" looks left (+yaw), "随右手看2点" looks right (-yaw), and mirror flips it cleanly
+    const raisedPose = makeSampled({ lUpperArm: [-55, 0, 75], rUpperArm: [-55, 0, -75] });
+    applyPoseToBip01(rig, raisedPose, true);
+    const fsL = createLivingFaceState();
+    applyLivingFaceToBip01(rig, raisedPose, fsL, 0, 0, camPos, '随左手看8点', false);
+    expect(fsL.eyeYawDeg).toBeGreaterThan(3);
+
+    const fsR = createLivingFaceState();
+    applyLivingFaceToBip01(rig, raisedPose, fsR, 0, 0, camPos, '随右手看2点', false);
+    expect(fsR.eyeYawDeg).toBeLessThan(-3);
+
+    const fsMirrored = createLivingFaceState();
+    applyLivingFaceToBip01(rig, raisedPose, fsMirrored, 0, 0, camPos, '随左手看8点', true);
+    expect(fsMirrored.eyeYawDeg).toBeLessThan(-3);
+  });
+
+  it('unwraps 720-degree spin loop resets smoothly without snapping arm follow-through', () => {
+    const state = createLivingMotionState();
+    const preWrap = makeSampled({ lHand: [10, 0, 0] }, { rotY: -718 });
+    const postWrap = makeSampled({ lHand: [20, 0, 0] }, { rotY: 2 });
+    stepLivingPose(preWrap, state, 0, false, 0);
+    const out = stepLivingPose(postWrap, state, 0.016, true, 0.016);
+    // Smooth follow-through preserved on wrist (trails gently between 10 and 20, did not hard-snap!)
+    expect(out.pose.lHand![0]).toBeGreaterThan(10.5);
+    expect(out.pose.lHand![0]).toBeLessThan(19.5);
+    // Root rotation smoothly unwrapped near 0 (not jumped 720 deg!)
+    expect(Math.abs(out.root.rotY)).toBeLessThan(5);
   });
 });

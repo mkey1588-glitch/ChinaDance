@@ -65,6 +65,8 @@ export interface Bip01Rig {
   lHandBone: THREE.Bone | null;
   rHandBone: THREE.Bone | null;
   headBone: THREE.Bone | null;
+  lEyeBone: THREE.Bone | null;
+  rEyeBone: THREE.Bone | null;
 }
 
 export interface FingerJointAngles {
@@ -87,61 +89,62 @@ export type DetailedHandPose = Record<FingerName, FingerJointAngles>;
  * Bind hand already has ~12 deg gentle curl, so values express graceful artistic deltas.
  */
 export const HAND_SHAPE_POSES: Record<HandShape, DetailedHandPose> = {
-  // 自然舞手: relaxed classical dancer hand with graceful subtle cascade (never stiff plank)
+  // 自然舞手: relaxed classical dancer hand with soft natural finger cascade (never stiff plank)
   natural: {
-    thumb: { mcp: 4, pip: 4, dip: 2, splay: -4, oppose: 8 },
-    index: { mcp: -4, pip: 2, dip: 2, splay: -3 },
+    thumb: { mcp: 6, pip: 6, dip: 4, splay: 4, oppose: 12 },
+    index: { mcp: -4, pip: 0, dip: 0, splay: -3 },
     middle: { mcp: 4, pip: 6, dip: 4, splay: 0 },
     ring: { mcp: 8, pip: 10, dip: 6, splay: 3 },
-    pinky: { mcp: 2, pip: 4, dip: 2, splay: 6 },
+    pinky: { mcp: 0, pip: 2, dip: 2, splay: 5 },
   },
-  // 兰花掌: thumb softly tucked toward middle base, middle & ring gently dipped, index & pinky gracefully lifted
+  // 兰花掌: classical BDA orchid palm — thumb gently drawn toward middle-finger root,
+  // middle softly dipped, ring tenderly following, index & pinky gracefully poised (no exaggerated horn gap)
   lanhuazhang: {
-    thumb: { mcp: 22, pip: 16, dip: 10, splay: 16, oppose: 38 },
-    index: { mcp: -26, pip: -14, dip: -10, splay: -12 },
-    middle: { mcp: 22, pip: 18, dip: 12, splay: -2 },
-    ring: { mcp: 8, pip: 8, dip: 4, splay: 6 },
-    pinky: { mcp: -24, pip: -14, dip: -10, splay: 18 },
+    thumb: { mcp: 18, pip: 14, dip: 8, splay: 14, oppose: 34 },
+    index: { mcp: -9, pip: -5, dip: -3, splay: -6 },
+    middle: { mcp: 18, pip: 15, dip: 10, splay: -1 },
+    ring: { mcp: 11, pip: 10, dip: 6, splay: 4 },
+    pinky: { mcp: -11, pip: -6, dip: -4, splay: 9 },
   },
-  // 兰花指: thumb tip meets middle fingertip ("拈花"), index lifted high & graceful, ring/pinky fanned in stepped arc
+  // 兰花指: "拈花" — thumb tip gently meets middle fingertip, index lifted cleanly, ring/pinky fanned in stepped arc
   lanhuazhi: {
-    thumb: { mcp: 30, pip: 24, dip: 16, splay: 22, oppose: 52 },
-    index: { mcp: -32, pip: -16, dip: -12, splay: -14 },
-    middle: { mcp: 54, pip: 48, dip: 34, splay: -4 },
-    ring: { mcp: -6, pip: -8, dip: -6, splay: 10 },
-    pinky: { mcp: -28, pip: -16, dip: -12, splay: 22 },
+    thumb: { mcp: 28, pip: 22, dip: 14, splay: 20, oppose: 46 },
+    index: { mcp: -14, pip: -8, dip: -5, splay: -8 },
+    middle: { mcp: 46, pip: 42, dip: 28, splay: -3 },
+    ring: { mcp: 4, pip: 4, dip: 2, splay: 6 },
+    pinky: { mcp: -14, pip: -8, dip: -5, splay: 12 },
   },
-  // 虎口掌: four fingers straight & neatly pressed together with poised arch, thumb opened cleanly ~50 deg
+  // 虎口掌: four fingers neatly pressed together & straight, thumb crisply opened ~45 deg
   hukouzhang: {
-    thumb: { mcp: -12, pip: -8, dip: -4, splay: -42, oppose: -10 },
-    index: { mcp: -12, pip: -10, dip: -8, splay: 2 },
-    middle: { mcp: -12, pip: -10, dip: -8, splay: 0 },
-    ring: { mcp: -12, pip: -10, dip: -8, splay: -2 },
-    pinky: { mcp: -12, pip: -10, dip: -8, splay: -4 },
+    thumb: { mcp: -10, pip: -6, dip: -4, splay: -34, oppose: -14 },
+    index: { mcp: -8, pip: -8, dip: -6, splay: 2 },
+    middle: { mcp: -8, pip: -8, dip: -6, splay: 0 },
+    ring: { mcp: -8, pip: -8, dip: -6, splay: -2 },
+    pinky: { mcp: -8, pip: -8, dip: -6, splay: -4 },
   },
   // 拳 (提襟拳): four fingers neatly curled into palm, thumb folded cleanly across middle phalanges
   quan: {
-    thumb: { mcp: 38, pip: 34, dip: 24, splay: 26, oppose: 56 },
-    index: { mcp: 74, pip: 82, dip: 58, splay: 2 },
-    middle: { mcp: 78, pip: 84, dip: 60, splay: 0 },
-    ring: { mcp: 78, pip: 84, dip: 60, splay: -2 },
-    pinky: { mcp: 74, pip: 80, dip: 56, splay: -4 },
+    thumb: { mcp: 34, pip: 30, dip: 20, splay: 24, oppose: 50 },
+    index: { mcp: 72, pip: 80, dip: 56, splay: 2 },
+    middle: { mcp: 76, pip: 84, dip: 60, splay: 0 },
+    ring: { mcp: 76, pip: 84, dip: 60, splay: -2 },
+    pinky: { mcp: 72, pip: 80, dip: 56, splay: -4 },
   },
   // 剑指: index & middle straight and united, ring & pinky curled cleanly into palm, thumb locking ring
   jianzhi: {
-    thumb: { mcp: 34, pip: 28, dip: 18, splay: 28, oppose: 58 },
-    index: { mcp: -14, pip: -10, dip: -8, splay: 2 },
-    middle: { mcp: -14, pip: -10, dip: -8, splay: -2 },
-    ring: { mcp: 76, pip: 82, dip: 58, splay: 4 },
-    pinky: { mcp: 76, pip: 80, dip: 56, splay: 6 },
+    thumb: { mcp: 32, pip: 26, dip: 18, splay: 26, oppose: 54 },
+    index: { mcp: -10, pip: -8, dip: -6, splay: 2 },
+    middle: { mcp: -10, pip: -8, dip: -6, splay: -2 },
+    ring: { mcp: 74, pip: 80, dip: 56, splay: 4 },
+    pinky: { mcp: 74, pip: 78, dip: 54, splay: 6 },
   },
-  // 孔雀手: thumb & index pinched crisply forming eye/beak; middle, ring, pinky fanned & arched back like feathers
+  // 孔雀手: thumb & index tips crisply pinched forming peacock eye/beak; middle, ring, pinky fanned upward as crest feathers
   kongque: {
-    thumb: { mcp: 26, pip: 22, dip: 14, splay: 10, oppose: 34 },
-    index: { mcp: 48, pip: 52, dip: 34, splay: -10 },
-    middle: { mcp: -26, pip: -16, dip: -10, splay: 6 },
-    ring: { mcp: -30, pip: -18, dip: -12, splay: 16 },
-    pinky: { mcp: -34, pip: -20, dip: -14, splay: 26 },
+    thumb: { mcp: 26, pip: 20, dip: 14, splay: 16, oppose: 40 },
+    index: { mcp: 46, pip: 52, dip: 38, splay: -4 },
+    middle: { mcp: -12, pip: -8, dip: -5, splay: 5 },
+    ring: { mcp: -16, pip: -10, dip: -6, splay: 12 },
+    pinky: { mcp: -20, pip: -12, dip: -8, splay: 19 },
   },
 };
 
@@ -240,12 +243,13 @@ function buildFingerChains(
   // Left hand (palm faces -X): rotating -Y toward -X is +angle around -Z (-handFrame.zAxis)
   // Right hand (palm faces +X): rotating -Y toward +X is +angle around +Z (+handFrame.zAxis)
   const worldCurlAxis = handFrame.zAxis.clone().multiplyScalar(-sideSign).normalize();
-  // Splay toward pinky (-Z): rotating -Y toward -Z is +angle around +X (+handFrame.xAxis)
+  // Splay toward pinky (-Z): rotating -Y toward -Z is +angle around +X (+handFrame.xAxis) for BOTH hands
   const worldSplayAxis = handFrame.xAxis.clone().normalize();
-  // Thumb opposition curls inward across palm (blended around yAxis & xAxis)
+  // Thumb opposition swings +Z thumb INWARD across the palm (-X on L via -Y axis, +X on R via +Y axis)
+  // while tilting gently toward pinky (-Z via +X axis).
   const worldOpposeAxis = handFrame.yAxis
     .clone()
-    .multiplyScalar(sideSign * 0.85)
+    .multiplyScalar(-sideSign * 0.85)
     .addScaledVector(handFrame.xAxis, 0.52)
     .normalize();
 
@@ -275,13 +279,13 @@ function buildFingerChains(
       return worldAxis.clone().applyQuaternion(wq.clone().invert()).normalize();
     };
 
-    // For thumb, anatomical flexion axis is canted ~42° toward palm normal
+    // For thumb, anatomical flexion axis is canted toward palm normal + across toward pinky (-Z via +handFrame.xAxis on BOTH sides!)
     const fingerCurlWorld =
       fname === 'thumb'
         ? worldCurlAxis
             .clone()
-            .multiplyScalar(0.68)
-            .addScaledVector(handFrame.xAxis, sideSign * 0.73)
+            .multiplyScalar(0.66)
+            .addScaledVector(handFrame.xAxis, 0.75)
             .normalize()
         : worldCurlAxis;
 
@@ -526,6 +530,8 @@ export function calibrateBip01Rig(rootObject: THREE.Object3D): Bip01Rig {
     lHandBone: bones.Bip01_L_Hand ?? null,
     rHandBone: bones.Bip01_R_Hand ?? null,
     headBone: bones.Bip01_Head ?? null,
+    lEyeBone: bones.Bip01_LEye ?? null,
+    rEyeBone: bones.Bip01_REye ?? null,
   };
 }
 
@@ -669,7 +675,27 @@ export function applyPoseToBip01(
   applyArmChain('L', 'lShoulder', 'lUpperArm', 'lForearm', 'lHand', _qActualLClav, _qActualLUarm, _qActualLFore, _qActualLHand);
   applyArmChain('R', 'rShoulder', 'rUpperArm', 'rForearm', 'rHand', _qActualRClav, _qActualRUarm, _qActualRFore, _qActualRHand);
 
-  // 5. LEFT & RIGHT LEG CHAINS + DYNAMIC TOE ARCHING (绷脚 / 勾脚)
+  // 5. LEFT & RIGHT LEG CHAINS + ANATOMICAL SIDE-BY-SIDE ANKLE SEPARATION + DYNAMIC TOE ARCHING
+  // In deep turned-out pliés (e.g. jx-dun 小八字深蹲), pure Euler XYZ thigh+shin bends can swing
+  // the shins inward past midline causing shoes to intersect. Detect side-by-side ankle collisions
+  // (leaving staggered front/back steps like 丁字步/踏步 where |dz|>=0.12 completely untouched)
+  // and open thighs symmetrically outward around world Z while keeping soles level on the floor.
+  let plieOutwardRad = 0;
+  const ankleDz = Math.abs(fk.lFoot.pos[2] - fk.rFoot.pos[2]);
+  const ankleDy = Math.abs(fk.lFoot.pos[1] - fk.rFoot.pos[1]);
+  const ankleDx = fk.lFoot.pos[0] - fk.rFoot.pos[0];
+  const MIN_SIDE_BY_SIDE_ANKLE_DX = 0.158;
+  if (ankleDz < 0.12 && ankleDy < 0.09 && ankleDx < MIN_SIDE_BY_SIDE_ANKLE_DX) {
+    const deficit = MIN_SIDE_BY_SIDE_ANKLE_DX - ankleDx;
+    const avgLegSpan = Math.max(
+      0.34,
+      (Math.hypot(fk.lFoot.pos[0] - fk.lThigh.pos[0], fk.lFoot.pos[1] - fk.lThigh.pos[1]) +
+        Math.hypot(fk.rFoot.pos[0] - fk.rThigh.pos[0], fk.rFoot.pos[1] - fk.rThigh.pos[1])) *
+        0.5,
+    );
+    plieOutwardRad = Math.min(23 * DEG2RAD, Math.asin(Math.min(0.68, (deficit * 0.58) / avgLegSpan)));
+  }
+
   const applyLegChain = (
     side: 'L' | 'R',
     jThigh: JointName,
@@ -680,12 +706,19 @@ export function applyPoseToBip01(
     qCalfOut: THREE.Quaternion,
     qFootOut: THREE.Quaternion,
   ) => {
+    const sideSign = side === 'L' ? 1 : -1;
     mat3ToQuaternion(fk[jThigh].rot, _qA);
-    setBoneWorldOrientation(rig, `Bip01_${side}_Thigh`, _qA, _qActualSpine, qThighOut);
-
     mat3ToQuaternion(fk[jShin].rot, _qB);
+    if (plieOutwardRad > 1e-4) {
+      _qD.setFromAxisAngle(_zAxis, sideSign * plieOutwardRad);
+      _qA.premultiply(_qD);
+      _qB.premultiply(_qD);
+    }
+
+    setBoneWorldOrientation(rig, `Bip01_${side}_Thigh`, _qA, _qActualSpine, qThighOut);
     setBoneWorldOrientation(rig, `Bip01_${side}_Calf`, _qB, qThighOut, qCalfOut);
 
+    // Keep shoe sole level at original world orientation (no outward ankle roll)
     mat3ToQuaternion(fk[jFoot].rot, _qC);
     setBoneWorldOrientation(rig, `Bip01_${side}_Foot`, _qC, qCalfOut, qFootOut);
 

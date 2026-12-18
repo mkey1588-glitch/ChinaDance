@@ -76,7 +76,16 @@ export function stepLivingPose(
 ): SampledPose {
   const safeDt = Math.min(Math.max(dt, 0), 0.05);
 
-  // Detect seek / motion switch / large wrap jump (e.g. 360->0 spin loop reset)
+  // Unwrap continuous 360°/720° spin loop resets (e.g. jx-pingzhuan -720° -> 0°) seamlessly
+  if (state.initialized && playing) {
+    const rotDiff = target.root.rotY - state.smoothedRootRotY;
+    const nearestTurns = Math.round(rotDiff / 360);
+    if (nearestTurns !== 0 && Math.abs(rotDiff - nearestTurns * 360) < 40) {
+      state.smoothedRootRotY += nearestTurns * 360;
+    }
+  }
+
+  // Detect seek / motion switch / large pose jump
   let maxDeltaDeg = Math.abs(target.root.rotY - state.smoothedRootRotY);
   if (state.initialized) {
     for (const j of ALL_JOINTS) {
@@ -90,7 +99,7 @@ export function stepLivingPose(
     }
   }
 
-  const shouldSnap = !state.initialized || !playing || maxDeltaDeg > 55 || safeDt <= 1e-6;
+  const shouldSnap = !state.initialized || !playing || maxDeltaDeg > 60 || safeDt <= 1e-6;
 
   if (shouldSnap) {
     for (const j of ALL_JOINTS) {
@@ -199,9 +208,12 @@ function setMorph(meshes: readonly THREE.SkinnedMesh[], name: string, value: num
   }
 }
 
-const _vHeadPos = new THREE.Vector3();
+const _vEyeCenter = new THREE.Vector3();
+const _vLEyePos = new THREE.Vector3();
+const _vREyePos = new THREE.Vector3();
 const _vLHandPos = new THREE.Vector3();
 const _vRHandPos = new THREE.Vector3();
+const _vTargetWorld = new THREE.Vector3();
 const _vTargetLocal = new THREE.Vector3();
 const _qHeadWorld = new THREE.Quaternion();
 const _qHeadBindInv = new THREE.Quaternion();
@@ -209,10 +221,78 @@ const _qHeadFacing = new THREE.Quaternion();
 const _qEyeYaw = new THREE.Quaternion();
 const _qEyePitch = new THREE.Quaternion();
 
+interface ParsedGazeIntent {
+  mode: 'front' | 'spotFront' | 'lHand' | 'rHand' | 'bothHands' | 'auto';
+  yawBiasDeg: number;
+  pitchBiasDeg: number;
+  lidDroopBias: number;
+  radiantLift: boolean;
+}
+
+function parseGazeIntent(activeGaze: string | undefined, mirror: boolean): ParsedGazeIntent {
+  if (!activeGaze) {
+    return { mode: 'auto', yawBiasDeg: 0, pitchBiasDeg: 0, lidDroopBias: 0, radiantLift: false };
+  }
+
+  const g = activeGaze;
+  const isDown = /低眉|视地|眼睑|向下|下方|右下方|左下方|勾脚|脚背|胸前地面/.test(g);
+  const isUp = /仰|望天|上方|放神|远望|扬眉/.test(g);
+  const isSpot = /留头|甩头|盯.*1点|找1点/.test(g);
+
+  // Swap left/right semantic references when viewer mirrors the dance
+  const wantsLHandRaw = /左手|左腕|左臂|左山膀/.test(g);
+  const wantsRHandRaw = /右手|右腕|右臂|右山膀|雀首/.test(g);
+  const wantsBothHands = /双手|手花/.test(g);
+  const wantsRightDirRaw = /2点|3点|向右|右前|右下|右上/.test(g);
+  const wantsLeftDirRaw = /8点|7点|向左|左前|左下|左上/.test(g);
+  const wantsFront = /1点|平视|前方|正前/.test(g);
+
+  const wantsLHand = mirror ? wantsRHandRaw : wantsLHandRaw;
+  const wantsRHand = mirror ? wantsLHandRaw : wantsRHandRaw;
+  const wantsRightDir = mirror ? wantsLeftDirRaw : wantsRightDirRaw;
+  const wantsLeftDir = mirror ? wantsRightDirRaw : wantsLeftDirRaw;
+
+  let mode: ParsedGazeIntent['mode'] = 'front';
+  if (isSpot) {
+    mode = 'spotFront';
+  } else if (wantsLHand && !wantsRHand) {
+    mode = 'lHand';
+  } else if (wantsRHand && !wantsLHand) {
+    mode = 'rHand';
+  } else if (wantsBothHands) {
+    mode = 'bothHands';
+  } else if (wantsFront && !wantsLeftDir && !wantsRightDir) {
+    mode = 'front';
+  } else if (!wantsFront && !wantsLeftDir && !wantsRightDir) {
+    mode = 'auto';
+  }
+
+  // Subtle horizontal glance bias for diagonal points (in canonical frame: +yaw = look left/+X, -yaw = look right/-X)
+  let yawBiasDeg = 0;
+  if (mode === 'front' || mode === 'auto') {
+    if (wantsLeftDir && !wantsRightDir) yawBiasDeg = 5.5;
+    else if (wantsRightDir && !wantsLeftDir) yawBiasDeg = -5.5;
+  }
+
+  const pitchBiasDeg = isDown ? 5.5 : isUp ? -3.5 : 0;
+  const lidDroopBias = isDown ? 0.18 : 0;
+
+  return {
+    mode,
+    yawBiasDeg,
+    pitchBiasDeg,
+    lidDroopBias,
+    radiantLift: isUp,
+  };
+}
+
 /**
- * Animates realistic living facial expression, natural blinking, soft eyelid follow-down,
- * and classical Chinese dance "眼随手动" (eye gaze tracking active hands / audience)
- * using Microsoft Rocketbox's 175 ARKit blendshapes + real eyeball bones.
+ * Animates realistic living facial expression, natural blinking, upper-eyelid gaze follow,
+ * and choreographed Chinese classical dance "手眼相随 / 留头甩头" eye gaze.
+ *
+ * Eyeballs are driven strictly by calibrated `Bip01_LEye`/`Bip01_REye` bones (rigid spherical
+ * rotation with zero ARKit `EyeLook` morph double-rotation/distortion), while eyelids, serene
+ * Duchenne smile, and subtle poised brow warmth use ARKit facial morph targets.
  */
 export function applyLivingFaceToBip01(
   rig: Bip01Rig,
@@ -221,6 +301,8 @@ export function applyLivingFaceToBip01(
   dt: number,
   elapsedSec: number,
   cameraWorldPos?: THREE.Vector3,
+  activeGaze?: string,
+  mirror = false,
 ): void {
   const safeDt = Math.min(Math.max(dt, 0), 0.05);
 
@@ -241,82 +323,123 @@ export function applyLivingFaceToBip01(
       faceState.blinkPhase = -1;
       blinkVal = 0;
     } else if (faceState.blinkPhase < 0.36) {
-      // Smooth quick close
       const u = faceState.blinkPhase / 0.36;
       blinkVal = u * u * (3 - 2 * u);
     } else {
-      // Gentle natural open
       const u = (faceState.blinkPhase - 0.36) / 0.64;
       blinkVal = 1 - u * u * (3 - 2 * u);
     }
   }
 
-  // 2. Serene Chinese classical dance poise expression modulated subtly by 提/沉 breath posture
-  const chestPitch = sampled.pose.chest?.[0] ?? 0; // negative = lifted/expanded 提; positive = sunken 沉
-  const headPitch = sampled.pose.head?.[0] ?? 0;
-  const liftMood = Math.max(-1, Math.min(1, -chestPitch / 18));
-
-  const targetSmile = 0.19 + liftMood * 0.07 + 0.02 * Math.sin(elapsedSec * 0.55);
-  const targetBrow = 0.06 + Math.max(0, liftMood) * 0.09;
-  const moodAlpha = 1 - Math.exp(-5 * safeDt);
-  faceState.smileWeight += (targetSmile - faceState.smileWeight) * moodAlpha;
-  faceState.browLiftWeight += (targetBrow - faceState.browLiftWeight) * moodAlpha;
-
-  // Natural upper-eyelid lowering when gazing downward ("呼气沉、眼睑缓垂")
-  const lidDroop = Math.max(0, Math.min(0.28, (headPitch - 4) * 0.014));
-  const totalBlink = Math.min(0.96, Math.max(blinkVal, lidDroop));
-
-  // 3. Soulful "眼随手动" eye gaze tracking
-  let targetEyeYawDeg = 0;
-  let targetEyePitchDeg = 0;
+  // 2. Choreographed Chinese dance gaze ("手眼相随 / 留头甩头 / 平视1点")
+  const intent = parseGazeIntent(activeGaze, mirror);
+  let targetEyeYawDeg = intent.yawBiasDeg;
+  let targetEyePitchDeg = intent.pitchBiasDeg;
 
   if (rig.headBone && rig.lHandBone && rig.rHandBone) {
-    rig.headBone.getWorldPosition(_vHeadPos);
+    // Compute exact midpoint between the two eyeballs (never neck-base headBone!)
+    if (rig.lEyeBone && rig.rEyeBone) {
+      rig.lEyeBone.getWorldPosition(_vLEyePos);
+      rig.rEyeBone.getWorldPosition(_vREyePos);
+      _vEyeCenter.copy(_vLEyePos).add(_vREyePos).multiplyScalar(0.5);
+    } else {
+      rig.headBone.getWorldPosition(_vEyeCenter);
+      _vEyeCenter.y += 0.09;
+    }
+
     rig.lHandBone.getWorldPosition(_vLHandPos);
     rig.rHandBone.getWorldPosition(_vRHandPos);
 
-    // Choose focal point: if either hand is raised expressively (> 1.08 m), let eyes softly follow it
-    const lScore = _vLHandPos.y - 1.02 + Math.max(0, _vLHandPos.z) * 0.35;
-    const rScore = _vRHandPos.y - 1.02 + Math.max(0, _vRHandPos.z) * 0.35;
-    const bestScore = Math.max(lScore, rScore);
+    let hasWorldTarget = false;
+    let pull = 0.42;
 
-    let hasGazeTarget = false;
-    if (bestScore > 0.12) {
-      // Blend toward the active raised hand (soft 45% eye pull so gaze feels poised, never shifty)
-      const activeHand = lScore >= rScore ? _vLHandPos : _vRHandPos;
-      _vTargetLocal.copy(activeHand);
-      hasGazeTarget = true;
-    } else if (cameraWorldPos) {
-      // Soft calm eye contact with the audience/viewer when standing or doing symmetrical low moves
-      _vTargetLocal.copy(cameraWorldPos);
-      hasGazeTarget = true;
+    if (intent.mode === 'spotFront') {
+      // Spotting 1点 (+Z world front) during turns/flips
+      _vTargetWorld.set(0, _vEyeCenter.y - 0.02, 3.0);
+      hasWorldTarget = true;
+      pull = 0.55;
+    } else if (intent.mode === 'lHand') {
+      _vTargetWorld.copy(_vLHandPos);
+      hasWorldTarget = true;
+      pull = 0.45;
+    } else if (intent.mode === 'rHand') {
+      _vTargetWorld.copy(_vRHandPos);
+      hasWorldTarget = true;
+      pull = 0.45;
+    } else if (intent.mode === 'bothHands') {
+      _vTargetWorld.copy(_vLHandPos).add(_vRHandPos).multiplyScalar(0.5);
+      hasWorldTarget = true;
+      pull = 0.42;
+    } else if (intent.mode === 'front') {
+      // Serene poised direct gaze at audience / 1点
+      if (cameraWorldPos && cameraWorldPos.z > 0.6) {
+        _vTargetWorld.set(cameraWorldPos.x * 0.35, _vEyeCenter.y - 0.04, cameraWorldPos.z);
+        hasWorldTarget = true;
+        pull = 0.25;
+      }
+    } else {
+      // Auto mode: ONLY follow a hand when one hand is clearly asymmetrically dominant
+      const lScore = _vLHandPos.y - 1.05 + Math.max(0, _vLHandPos.z) * 0.3;
+      const rScore = _vRHandPos.y - 1.05 + Math.max(0, _vRHandPos.z) * 0.3;
+      const bestScore = Math.max(lScore, rScore);
+      const asym = Math.abs(lScore - rScore);
+      if (bestScore > 0.16 && asym > 0.14) {
+        _vTargetWorld.copy(lScore > rScore ? _vLHandPos : _vRHandPos);
+        hasWorldTarget = true;
+        pull = 0.38;
+      } else if (cameraWorldPos && cameraWorldPos.z > 0.6) {
+        _vTargetWorld.set(cameraWorldPos.x * 0.35, _vEyeCenter.y - 0.04, cameraWorldPos.z);
+        hasWorldTarget = true;
+        pull = 0.24;
+      }
     }
 
-    if (hasGazeTarget) {
-      _vTargetLocal.sub(_vHeadPos);
-      // Transform world offset into head's canonical +Z facing frame (invariant to Biped local axes)
+    if (hasWorldTarget) {
+      _vTargetLocal.copy(_vTargetWorld).sub(_vEyeCenter);
       rig.headBone.getWorldQuaternion(_qHeadWorld);
       const qHeadBind = rig.bindWorldQuats.Bip01_Head;
       if (qHeadBind) {
         _qHeadBindInv.copy(qHeadBind).invert();
         _qHeadFacing.copy(_qHeadWorld).multiply(_qHeadBindInv).invert();
         _vTargetLocal.applyQuaternion(_qHeadFacing);
-        if (_vTargetLocal.z > 0.15) {
-          const pull = bestScore > 0.12 ? 0.38 : 0.28;
-          const rawYaw = (Math.atan2(_vTargetLocal.x, _vTargetLocal.z) / DEG2RAD) * pull;
-          const rawPitch = (Math.atan2(-_vTargetLocal.y, Math.hypot(_vTargetLocal.x, _vTargetLocal.z)) / DEG2RAD) * pull;
-          targetEyeYawDeg = Math.max(-11, Math.min(11, rawYaw));
-          targetEyePitchDeg = Math.max(-7, Math.min(8, rawPitch));
+        if (_vTargetLocal.z > -0.15 && Math.hypot(_vTargetLocal.x, _vTargetLocal.z) > 0.12) {
+          const effZ = Math.max(0.15, _vTargetLocal.z);
+          const rawYaw = (Math.atan2(_vTargetLocal.x, effZ) / DEG2RAD) * pull;
+          const rawPitch =
+            (Math.atan2(-_vTargetLocal.y, Math.hypot(_vTargetLocal.x, effZ)) / DEG2RAD) * pull;
+          targetEyeYawDeg = Math.max(-10, Math.min(10, rawYaw + intent.yawBiasDeg * 0.5));
+          targetEyePitchDeg = Math.max(-6, Math.min(7, rawPitch + intent.pitchBiasDeg * 0.6));
         }
       }
     }
   }
 
-  const eyeAlpha = 1 - Math.exp(-10 * safeDt);
+  targetEyeYawDeg = Math.max(-10, Math.min(10, targetEyeYawDeg));
+  targetEyePitchDeg = Math.max(-6, Math.min(7, targetEyePitchDeg));
+
+  const eyeAlpha = safeDt <= 1e-6 ? 1 : 1 - Math.exp(-9 * safeDt);
   faceState.eyeYawDeg += (targetEyeYawDeg - faceState.eyeYawDeg) * eyeAlpha;
   faceState.eyePitchDeg += (targetEyePitchDeg - faceState.eyePitchDeg) * eyeAlpha;
 
-  // Apply eyeball bone rotations cleanly around calibrated local eye axes
+  // 3. Serene warm classical dancer expression (端庄温婉、含笑微扬 — never sad inner-brow crease)
+  const chestPitch = sampled.pose.chest?.[0] ?? 0; // negative = lifted 提; positive = sunken 沉
+  const headPitch = sampled.pose.head?.[0] ?? 0;
+  const liftMood = Math.max(-1, Math.min(1, -chestPitch / 18));
+
+  const targetSmile = 0.22 + liftMood * 0.06 + (intent.radiantLift ? 0.03 : 0) + 0.015 * Math.sin(elapsedSec * 0.55);
+  const targetBrow = Math.max(0, liftMood) * 0.06 + (intent.radiantLift ? 0.05 : 0);
+  const moodAlpha = safeDt <= 1e-6 ? 1 : 1 - Math.exp(-5 * safeDt);
+  faceState.smileWeight += (targetSmile - faceState.smileWeight) * moodAlpha;
+  faceState.browLiftWeight += (targetBrow - faceState.browLiftWeight) * moodAlpha;
+
+  // Natural upper-eyelid poise + downward gaze eyelid follow (zero staring white sclera gap!)
+  const headLidDroop = Math.max(0, Math.min(0.24, (headPitch - 4) * 0.014));
+  const gazeLidDroop = Math.max(0, Math.min(0.26, faceState.eyePitchDeg * 0.032));
+  const sereneBaseLid = 0.06;
+  const restingLid = Math.min(0.36, Math.max(sereneBaseLid, headLidDroop + gazeLidDroop + intent.lidDroopBias));
+  const totalBlink = Math.min(0.96, Math.max(blinkVal, restingLid));
+
+  // Apply eyeball bone rotations cleanly around calibrated local eye axes (single-source spherical rotation!)
   const applyEyeBone = (
     name: 'Bip01_LEye' | 'Bip01_REye',
     yawAxis: THREE.Vector3,
@@ -333,34 +456,33 @@ export function applyLivingFaceToBip01(
   applyEyeBone('Bip01_LEye', rig.lEyeYawAxis, rig.lEyePitchAxis);
   applyEyeBone('Bip01_REye', rig.rEyeYawAxis, rig.rEyePitchAxis);
 
-  // Apply ARKit facial morph targets (subtle, natural, living)
+  // Apply ARKit facial morph targets (zero EyeLook morphs to prevent double-rotation of eyeball vertices!)
   const meshes = rig.morphMeshes;
   if (meshes.length > 0) {
     setMorph(meshes, 'AK_09_EyeBlinkLeft', totalBlink);
     setMorph(meshes, 'AK_10_EyeBlinkRight', totalBlink);
 
-    // Subtle eyelid tracking for eye gaze
-    const lookUp = Math.max(0, -faceState.eyePitchDeg / 14);
-    const lookDown = Math.max(0, faceState.eyePitchDeg / 14);
-    const lookLeft = Math.max(0, faceState.eyeYawDeg / 18); // +X is avatar left
-    const lookRight = Math.max(0, -faceState.eyeYawDeg / 18);
+    // Explicitly zero ARKit eyeball-moving morphs so bones are the sole eyeball driver
+    setMorph(meshes, 'AK_11_EyeLookDownLeft', 0);
+    setMorph(meshes, 'AK_12_EyeLookDownRight', 0);
+    setMorph(meshes, 'AK_13_EyeLookInLeft', 0);
+    setMorph(meshes, 'AK_14_EyeLookInRight', 0);
+    setMorph(meshes, 'AK_15_EyeLookOutLeft', 0);
+    setMorph(meshes, 'AK_16_EyeLookOutRight', 0);
+    setMorph(meshes, 'AK_17_EyeLookUpLeft', 0);
+    setMorph(meshes, 'AK_18_EyeLookUpRight', 0);
 
-    setMorph(meshes, 'AK_17_EyeLookUpLeft', lookUp * 0.45);
-    setMorph(meshes, 'AK_18_EyeLookUpRight', lookUp * 0.45);
-    setMorph(meshes, 'AK_11_EyeLookDownLeft', lookDown * 0.45);
-    setMorph(meshes, 'AK_12_EyeLookDownRight', lookDown * 0.45);
-    setMorph(meshes, 'AK_15_EyeLookOutLeft', lookLeft * 0.35);
-    setMorph(meshes, 'AK_14_EyeLookInRight', lookLeft * 0.35);
-    setMorph(meshes, 'AK_13_EyeLookInLeft', lookRight * 0.35);
-    setMorph(meshes, 'AK_16_EyeLookOutRight', lookRight * 0.35);
-
-    // Gentle classical dancer warm serene smile + matching warm cheek lift (Duchenne smile)
+    // Gentle classical dancer warm serene Duchenne smile + soft cheek warmth
     setMorph(meshes, 'AK_44_MouthSmileLeft', faceState.smileWeight);
     setMorph(meshes, 'AK_45_MouthSmileRight', faceState.smileWeight);
-    setMorph(meshes, 'AK_07_CheekSquintLeft', faceState.smileWeight * 0.36);
-    setMorph(meshes, 'AK_08_CheekSquintRight', faceState.smileWeight * 0.36);
-    setMorph(meshes, 'AK_28_MouthDimpleLeft', faceState.smileWeight * 0.18);
-    setMorph(meshes, 'AK_29_MouthDimpleRight', faceState.smileWeight * 0.18);
-    setMorph(meshes, 'AK_03_BrowInnerUp', faceState.browLiftWeight);
+    setMorph(meshes, 'AK_07_CheekSquintLeft', faceState.smileWeight * 0.34);
+    setMorph(meshes, 'AK_08_CheekSquintRight', faceState.smileWeight * 0.34);
+    setMorph(meshes, 'AK_28_MouthDimpleLeft', faceState.smileWeight * 0.14);
+    setMorph(meshes, 'AK_29_MouthDimpleRight', faceState.smileWeight * 0.14);
+
+    // Balanced radiant outer+inner brow poise ONLY on lifted 提/仰 moments (never sad inner-only AU1!)
+    setMorph(meshes, 'AK_04_BrowOuterUpLeft', faceState.browLiftWeight);
+    setMorph(meshes, 'AK_05_BrowOuterUpRight', faceState.browLiftWeight);
+    setMorph(meshes, 'AK_03_BrowInnerUp', faceState.browLiftWeight * 0.25);
   }
 }

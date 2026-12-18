@@ -3,7 +3,8 @@ import { useFrame } from '@react-three/fiber';
 import * as THREE from 'three';
 
 const TRAIL_SEGMENTS = 24;
-const RIBBON_HALF_WIDTH = 0.044;
+const SEGMENT_REST_LEN = 0.032; // ~0.74 m authentic practice water-sleeve silk drape
+const RIBBON_HALF_WIDTH = 0.048;
 
 export interface RibbonTrailProps {
   anchorRef: MutableRefObject<THREE.Object3D | null>;
@@ -25,15 +26,17 @@ function createSilkAlphaTexture(): THREE.CanvasTexture | null {
   const img = ctx.createImageData(w, h);
   const d = img.data;
   for (let y = 0; y < h; y++) {
-    const v = y / (h - 1); // 0 at wrist, 1 at trailing silk tip
-    // Soft fade-in right at wrist, rich body, graceful gossamer fade-out at tip
-    const along = Math.min(1, v * 7) * Math.pow(1 - v, 1.35);
+    // flipY = false below, so y=0 corresponds directly to uv.y=0 (wrist anchor)
+    // and y=h-1 corresponds to uv.y=1 (gossamer trailing silk tip).
+    const v = y / (h - 1);
+    const wristAttach = Math.min(1, 0.35 + v * 10);
+    const tipFade = Math.pow(1 - v, 2.3);
+    const along = wristAttach * tipFade;
     for (let x = 0; x < w; x++) {
-      const u = x / (w - 1); // 0..1 across width
-      // Soft feathered silk edges with luminous woven center sheen
+      const u = x / (w - 1);
       const edge = Math.sin(u * Math.PI);
-      const across = Math.pow(edge, 0.65);
-      // Three.js alphaMap reads the GREEN channel (RGB luminance), NOT the alpha channel!
+      const across = Math.pow(edge, 0.55);
+      // Three.js alphaMap reads the GREEN channel (RGB luminance)
       const a = Math.max(0, Math.min(255, Math.round(along * across * 255)));
       const idx = (y * w + x) * 4;
       d[idx] = a;
@@ -44,13 +47,15 @@ function createSilkAlphaTexture(): THREE.CanvasTexture | null {
   }
   ctx.putImageData(img, 0, 0);
   const tex = new THREE.CanvasTexture(canvas);
+  tex.flipY = false;
   tex.needsUpdate = true;
   return tex;
 }
 
 /**
  * Flowing 水袖 (water-sleeve) translucent silk ribbon trailing a wrist bone in world space.
- * Feathered gossamer edges, gentle air-wave undulation, zero per-frame allocations.
+ * Uses inextensible Verlet silk physics so sleeves never collapse to zero length when poised,
+ * reset cleanly on seek/mirror teleports, and drape without twist pinches.
  */
 export function RibbonTrail({
   anchorRef,
@@ -64,10 +69,15 @@ export function RibbonTrail({
   const pointsRef = useRef<THREE.Vector3[]>(
     Array.from({ length: TRAIL_SEGMENTS }, () => new THREE.Vector3(0, 0.9, 0)),
   );
-  const scratchWorldPos = useRef(new THREE.Vector3());
+  const prevPointsRef = useRef<THREE.Vector3[]>(
+    Array.from({ length: TRAIL_SEGMENTS }, () => new THREE.Vector3(0, 0.9, 0)),
+  );
+  const scratchHead = useRef(new THREE.Vector3());
   const scratchTan = useRef(new THREE.Vector3());
   const scratchSide = useRef(new THREE.Vector3());
+  const scratchPrevSide = useRef(new THREE.Vector3(1, 0, 0));
   const scratchUp = useRef(new THREE.Vector3(0, 1, 0));
+  const scratchFwd = useRef(new THREE.Vector3(0, 0, 1));
 
   const { geometry, material, alphaTex } = useMemo(() => {
     const geom = new THREE.BufferGeometry();
@@ -80,24 +90,24 @@ export function RibbonTrail({
     const baseColor = new THREE.Color(
       tint === 'vermilion'
         ? isDark
-          ? '#E96476'
+          ? '#EF6B7C'
           : '#C8102E'
         : isDark
-          ? '#F0E9DC'
-          : '#FFFBF2',
+          ? '#F8F3EA'
+          : '#EEF4F5',
     );
-    const midColor = new THREE.Color(isDark ? '#A4C3D4' : '#C8DAE0');
-    const tipColor = new THREE.Color(isDark ? '#E05A6E' : '#C8102E');
+    const midColor = new THREE.Color(isDark ? '#B2D2E2' : '#9CC0CE');
+    const tipColor = new THREE.Color(isDark ? '#EB6D7E' : '#D45266');
     const c = new THREE.Color();
 
     for (let i = 0; i < TRAIL_SEGMENTS; i++) {
       const frac = i / (TRAIL_SEGMENTS - 1);
-      if (frac < 0.65) {
-        c.copy(baseColor).lerp(midColor, (frac / 0.65) * 0.42);
+      if (frac < 0.62) {
+        c.copy(baseColor).lerp(midColor, (frac / 0.62) * 0.58);
       } else {
         c.copy(baseColor)
-          .lerp(midColor, 0.42)
-          .lerp(tipColor, ((frac - 0.65) / 0.35) * 0.45);
+          .lerp(midColor, 0.58)
+          .lerp(tipColor, ((frac - 0.62) / 0.38) * 0.52);
       }
       for (let s = 0; s < 2; s++) {
         const idx = (i * 2 + s) * 3;
@@ -128,7 +138,7 @@ export function RibbonTrail({
       vertexColors: true,
       alphaMap: aTex ?? undefined,
       transparent: true,
-      opacity: isDark ? 0.64 : 0.62,
+      opacity: isDark ? 0.78 : 0.74,
       side: THREE.DoubleSide,
       depthWrite: false,
     });
@@ -155,39 +165,71 @@ export function RibbonTrail({
     const anchor = anchorRef.current;
     if (!visible || !mesh || !anchor) return;
 
-    const dt = Math.min(delta, 0.05);
+    const dt = Math.min(Math.max(delta, 1 / 240), 0.04);
+    const dtSq = dt * dt;
     const elapsed = state.clock.elapsedTime;
     const pts = pointsRef.current;
-    const head = scratchWorldPos.current;
+    const prevPts = prevPointsRef.current;
+    const head = scratchHead.current;
     anchor.getWorldPosition(head);
 
-    if (!initializedRef.current) {
+    const resetDrape = () => {
       for (let i = 0; i < TRAIL_SEGMENTS; i++) {
-        pts[i].set(head.x, Math.max(0.02, head.y - i * 0.026), head.z - i * 0.01);
+        const y = Math.max(0.025, head.y - i * SEGMENT_REST_LEN * 0.92);
+        const z = head.z - i * SEGMENT_REST_LEN * 0.34;
+        pts[i].set(head.x, y, z);
+        prevPts[i].set(head.x, y, z);
       }
       initializedRef.current = true;
+    };
+
+    // Reset gracefully on first frame or large anchor teleport (seek / mirror / loop wrap)
+    if (!initializedRef.current || head.distanceToSquared(pts[0]) > 0.14) {
+      resetDrape();
     } else {
+      // Pin wrist anchor
       pts[0].copy(head);
-      const follow = 1 - Math.exp(-20 * dt);
-      const restLen = 0.032;
+      prevPts[0].copy(head);
+
+      // Verlet integration with silky air drag, soft gravity, and delicate flutter
+      const damping = Math.pow(0.86, dt * 60);
       for (let i = 1; i < TRAIL_SEGMENTS; i++) {
         const frac = i / (TRAIL_SEGMENTS - 1);
-        const prev = pts[i - 1];
         const cur = pts[i];
-        // Soft silk gravity + whisper air flutter along trailing edge
-        cur.y -= 0.14 * dt;
-        cur.x += Math.sin(elapsed * 2.5 - i * 0.36) * 0.02 * frac * dt;
-        cur.z += Math.cos(elapsed * 2.0 - i * 0.34) * 0.016 * frac * dt;
-        cur.lerp(prev, follow * 0.68);
-        const dx = cur.x - prev.x;
-        const dy = cur.y - prev.y;
-        const dz = cur.z - prev.z;
-        const d = Math.hypot(dx, dy, dz);
-        if (d > restLen && d > 1e-5) {
-          const scale = restLen / d;
-          cur.set(prev.x + dx * scale, prev.y + dy * scale, prev.z + dz * scale);
+        const prev = prevPts[i];
+
+        const vx = (cur.x - prev.x) * damping;
+        const vy = (cur.y - prev.y) * damping;
+        const vz = (cur.z - prev.z) * damping;
+
+        prev.copy(cur);
+
+        // Soft silk gravity + gentle studio breeze wave
+        const flutterX = Math.sin(elapsed * 2.8 - i * 0.34) * 0.42 * frac;
+        const flutterZ = Math.cos(elapsed * 2.2 - i * 0.3) * 0.34 * frac - 0.12 * frac;
+        cur.x += vx + flutterX * dtSq;
+        cur.y += vy - 1.15 * dtSq;
+        cur.z += vz + flutterZ * dtSq;
+      }
+
+      // Two-pass inextensible silk distance constraint (preserves full sleeve drape at all speeds!)
+      for (let iter = 0; iter < 2; iter++) {
+        pts[0].copy(head);
+        for (let i = 1; i < TRAIL_SEGMENTS; i++) {
+          const a = pts[i - 1];
+          const b = pts[i];
+          const dx = b.x - a.x;
+          const dy = b.y - a.y;
+          const dz = b.z - a.z;
+          const d = Math.hypot(dx, dy, dz);
+          if (d > 1e-5) {
+            const scale = SEGMENT_REST_LEN / d;
+            b.set(a.x + dx * scale, a.y + dy * scale, a.z + dz * scale);
+          } else {
+            b.set(a.x, a.y - SEGMENT_REST_LEN, a.z - 0.005);
+          }
+          if (b.y < 0.02) b.y = 0.02;
         }
-        if (cur.y < 0.018) cur.y = 0.018;
       }
     }
 
@@ -195,7 +237,9 @@ export function RibbonTrail({
     const arr = posAttr.array as Float32Array;
     const tan = scratchTan.current;
     const side = scratchSide.current;
+    const prevSide = scratchPrevSide.current;
     const up = scratchUp.current;
+    const fwd = scratchFwd.current;
 
     for (let i = 0; i < TRAIL_SEGMENTS; i++) {
       const prev = pts[Math.max(0, i - 1)];
@@ -206,18 +250,28 @@ export function RibbonTrail({
       } else {
         tan.normalize();
       }
-      side.crossVectors(tan, up);
+
+      // Choose twist-free reference axis even when sleeve hangs vertically downward
+      if (Math.abs(tan.y) > 0.86) {
+        side.crossVectors(tan, fwd);
+      } else {
+        side.crossVectors(tan, up);
+      }
       if (side.lengthSq() < 1e-4) {
         side.set(1, 0, 0);
       } else {
         side.normalize();
       }
+      if (i > 0 && side.dot(prevSide) < 0) {
+        side.negate();
+      }
+      prevSide.copy(side);
 
       const frac = i / (TRAIL_SEGMENTS - 1);
       const halfW =
         RIBBON_HALF_WIDTH *
-        (0.5 + 0.72 * Math.sin(frac * Math.PI * 0.82)) *
-        (1 - frac * 0.35);
+        (0.42 + 0.78 * Math.sin(frac * Math.PI * 0.88)) *
+        (1 - frac * 0.68);
 
       const p = pts[i];
       const baseIdx = i * 6;

@@ -1,5 +1,6 @@
 import {
   Component,
+  useCallback,
   useEffect,
   useRef,
   useState,
@@ -14,7 +15,7 @@ import type { OrbitControls as OrbitControlsImpl } from 'three-stdlib';
 import * as THREE from 'three';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import type { Motion, SampledPose } from '@/core/types';
-import { mirrorSampledPose, samplePose } from '../kinematics';
+import { getActiveGaze, mirrorSampledPose, samplePose } from '../kinematics';
 import { getBeatsPerBar, playMetronomeClick } from '../audio/metronome';
 import { DancerAvatar } from './DancerAvatar';
 import { StageCompass } from './StageCompass';
@@ -33,10 +34,17 @@ const CAMERA_PRESETS: Record<
 
 /**
  * Generates a lightweight self-contained procedural studio IBL environment map
- * via RoomEnvironment + PMREMGenerator (zero external HDRI downloads) so skin,
- * silk practice wear, eyes, and hair render with lifelike studio depth.
+ * via RoomEnvironment + PMREMGenerator (zero external HDRI downloads), keeps
+ * ACES Filmic exposure synchronized across Light/Dark switches, and cleans up
+ * WebGL context-loss listeners safely on unmount.
  */
-function StudioEnvironment(): null {
+function StudioEnvironment({
+  isDark,
+  onContextLost,
+}: {
+  isDark: boolean;
+  onContextLost: () => void;
+}): null {
   const { gl, scene } = useThree();
 
   useEffect(() => {
@@ -56,6 +64,25 @@ function StudioEnvironment(): null {
       envRT.dispose();
     };
   }, [gl, scene]);
+
+  // Synchronize tone-mapping exposure reactively when user toggles Light/Dark theme
+  useEffect(() => {
+    gl.toneMapping = THREE.ACESFilmicToneMapping;
+    gl.toneMappingExposure = isDark ? 0.98 : 0.91;
+  }, [gl, isDark]);
+
+  // Properly attach & detach webglcontextlost listener
+  useEffect(() => {
+    const dom = gl.domElement;
+    const handleLost = (e: Event) => {
+      e.preventDefault();
+      onContextLost();
+    };
+    dom.addEventListener('webglcontextlost', handleLost);
+    return () => {
+      dom.removeEventListener('webglcontextlost', handleLost);
+    };
+  }, [gl, onContextLost]);
 
   return null;
 }
@@ -134,6 +161,7 @@ interface PlaybackDriverProps {
   controlledTime?: number;
   timeRef: MutableRefObject<number>;
   sampledRef: MutableRefObject<SampledPose>;
+  gazeRef: MutableRefObject<string | undefined>;
   onTimeReport: (tBeats: number) => void;
   onFinishedOnce?: () => void;
 }
@@ -149,6 +177,7 @@ function PlaybackDriver({
   controlledTime,
   timeRef,
   sampledRef,
+  gazeRef,
   onTimeReport,
   onFinishedOnce,
 }: PlaybackDriverProps): null {
@@ -197,6 +226,7 @@ function PlaybackDriver({
 
     const raw = samplePose(motion, t);
     sampledRef.current = mirror ? mirrorSampledPose(raw) : raw;
+    gazeRef.current = getActiveGaze(motion, t);
 
     const elapsed = state.clock.elapsedTime;
     if (elapsed - lastReportRef.current > 0.055 || !playing) {
@@ -278,23 +308,59 @@ export default function AvatarCanvas({
   fallback,
 }: AvatarCanvasProps): ReactElement {
   const [webglOk, setWebglOk] = useState(() => checkWebGLAvailable());
+  const [modelLoaded, setModelLoaded] = useState(false);
   const [modelFailed, setModelFailed] = useState(false);
+  const [retryKey, setRetryKey] = useState(0);
 
+  const initialBeat = controlledTime ?? timeRef.current;
   const sampledRef = useRef<SampledPose>(
-    mirror
-      ? mirrorSampledPose(samplePose(motion, controlledTime ?? timeRef.current))
-      : samplePose(motion, controlledTime ?? timeRef.current),
+    mirror ? mirrorSampledPose(samplePose(motion, initialBeat)) : samplePose(motion, initialBeat),
   );
+  const gazeRef = useRef<string | undefined>(getActiveGaze(motion, initialBeat));
 
   // Immediately sync initial/controlled frame before first useFrame tick
   useEffect(() => {
     const t = controlledTime ?? timeRef.current;
     const raw = samplePose(motion, t);
     sampledRef.current = mirror ? mirrorSampledPose(raw) : raw;
+    gazeRef.current = getActiveGaze(motion, t);
   }, [motion, mirror, controlledTime, timeRef]);
 
-  if (!webglOk || modelFailed) {
+  const handleContextLost = useCallback(() => {
+    setWebglOk(false);
+  }, []);
+
+  const handleModelLoaded = useCallback(() => {
+    setModelLoaded(true);
+  }, []);
+
+  const handleModelError = useCallback(() => {
+    setModelFailed(true);
+  }, []);
+
+  const handleRetryModel = useCallback(() => {
+    setModelFailed(false);
+    setModelLoaded(false);
+    setRetryKey((k) => k + 1);
+  }, []);
+
+  if (!webglOk) {
     return <>{fallback}</>;
+  }
+
+  if (modelFailed) {
+    return (
+      <div className="relative flex h-full w-full flex-col items-center justify-center">
+        {fallback}
+        <button
+          type="button"
+          onClick={handleRetryModel}
+          className="absolute bottom-11 rounded-full border border-border bg-paper-elevated/95 px-3 py-1 text-[11px] font-medium text-ink shadow-xs hover:bg-paper-subtle cursor-pointer"
+        >
+          3D 模型暂未加载 · 点击重试
+        </button>
+      </div>
+    );
   }
 
   const bgColor = isDark ? '#1A1815' : '#F4EFE5';
@@ -303,96 +369,111 @@ export default function AvatarCanvas({
 
   return (
     <WebGLErrorBoundary fallback={fallback}>
-      <Canvas
-        shadows="percentage"
-        dpr={[1, 2]}
-        camera={{ position: initialCam.pos, fov: 38, near: 0.08, far: 30 }}
-        gl={{
-          antialias: true,
-          powerPreference: 'high-performance',
-          alpha: false,
-          toneMapping: THREE.ACESFilmicToneMapping,
-          toneMappingExposure: isDark ? 0.96 : 0.89,
-        }}
-        onCreated={({ gl }) => {
-          const dom = gl.domElement;
-          const onLost = (e: Event) => {
-            e.preventDefault();
-            setWebglOk(false);
-          };
-          dom.addEventListener('webglcontextlost', onLost, { once: true });
-        }}
-        className="h-full w-full touch-none"
-      >
-        <color attach="background" args={[bgColor]} />
-        <fog attach="fog" args={[bgColor, 6.2, 13.5]} />
+      <div className="relative h-full w-full">
+        <Canvas
+          shadows="percentage"
+          dpr={[1, 2]}
+          camera={{ position: initialCam.pos, fov: 38, near: 0.08, far: 30 }}
+          gl={{
+            antialias: true,
+            powerPreference: 'high-performance',
+            alpha: false,
+            toneMapping: THREE.ACESFilmicToneMapping,
+            toneMappingExposure: isDark ? 0.98 : 0.91,
+          }}
+          className="h-full w-full touch-none"
+        >
+          <color attach="background" args={[bgColor]} />
+          <fog attach="fog" args={[bgColor, 6.2, 13.5]} />
 
-        <StudioEnvironment />
+          <StudioEnvironment isDark={isDark} onContextLost={handleContextLost} />
 
-        {/* Sunlit Chinese Dance Studio 3-Point Portrait Lighting */}
-        <ambientLight intensity={isDark ? 0.22 : 0.18} color={isDark ? '#EFE8DC' : '#FFF9EF'} />
-        <hemisphereLight
-          args={[
-            isDark ? '#DCE7F0' : '#FFFBF3',
-            isDark ? '#241F1B' : '#CFC3AE',
-            isDark ? 0.38 : 0.36,
-          ]}
-        />
-        {/* Warm Key Portrait Light */}
-        <directionalLight
-          position={[1.8, 3.4, 3.2]}
-          intensity={isDark ? 1.18 : 1.12}
-          color="#FFF5E6"
-          castShadow
-          shadow-mapSize={[1024, 1024]}
-          shadow-camera-near={0.5}
-          shadow-camera-far={10}
-          shadow-camera-left={-1.8}
-          shadow-camera-right={1.8}
-          shadow-camera-top={2.3}
-          shadow-camera-bottom={-0.4}
-          shadow-bias={-0.0003}
-          shadow-normalBias={0.025}
-        />
-        {/* Soft Cool-Celadon Fill Light to sculpt cheekbones gently without flat washout */}
-        <directionalLight
-          position={[-2.4, 2.0, 2.2]}
-          intensity={isDark ? 0.44 : 0.36}
-          color={isDark ? '#B2CFE0' : '#DCEBF3'}
-        />
-        {/* Sculpting Rim / Hair Backlight */}
-        <directionalLight
-          position={[-1.4, 2.9, -2.6]}
-          intensity={isDark ? 0.72 : 0.56}
-          color={isDark ? '#FFE2BE' : '#FFEDD4'}
-        />
+          {/* Sunlit Chinese Dance Studio 4-Point Beauty Portrait Lighting */}
+          <ambientLight intensity={isDark ? 0.24 : 0.2} color={isDark ? '#F0EAE0' : '#FFFBF3'} />
+          <hemisphereLight
+            args={[
+              isDark ? '#DEE8F2' : '#FFFDF7',
+              isDark ? '#25201C' : '#D4C8B4',
+              isDark ? 0.4 : 0.38,
+            ]}
+          />
+          {/* Warm Key Portrait Light */}
+          <directionalLight
+            position={[1.7, 3.3, 3.3]}
+            intensity={isDark ? 1.15 : 1.08}
+            color="#FFF6E8"
+            castShadow
+            shadow-mapSize={[1024, 1024]}
+            shadow-camera-near={0.5}
+            shadow-camera-far={10}
+            shadow-camera-left={-1.8}
+            shadow-camera-right={1.8}
+            shadow-camera-top={2.3}
+            shadow-camera-bottom={-0.4}
+            shadow-bias={-0.0003}
+            shadow-normalBias={0.025}
+          />
+          {/* Soft Cool-Celadon Sculpting Fill Light */}
+          <directionalLight
+            position={[-2.3, 2.0, 2.3]}
+            intensity={isDark ? 0.44 : 0.36}
+            color={isDark ? '#BDD6E6' : '#E0EEF5'}
+          />
+          {/* Gentle Frontal Beauty Catchlight Fill (softens under-eye/chin shadows & sparkles corneas) */}
+          <directionalLight
+            position={[0.0, 1.55, 3.6]}
+            intensity={isDark ? 0.26 : 0.22}
+            color="#FFF4E6"
+          />
+          {/* Sculpting Hair / Silk Rim Backlight */}
+          <directionalLight
+            position={[-1.4, 2.8, -2.6]}
+            intensity={isDark ? 0.7 : 0.54}
+            color={isDark ? '#FFE2BE' : '#FFEDD4'}
+          />
 
-        <CameraRig viewPreset={viewPreset} presetVersion={presetVersion} />
+          <CameraRig viewPreset={viewPreset} presetVersion={presetVersion} />
 
-        <PlaybackDriver
-          motion={motion}
-          playing={playing}
-          speed={speed}
-          mirror={mirror}
-          loopA={loopA}
-          loopB={loopB}
-          metronome={metronome}
-          controlledTime={controlledTime}
-          timeRef={timeRef}
-          sampledRef={sampledRef}
-          onTimeReport={onTimeReport}
-          onFinishedOnce={onFinishedOnce}
-        />
+          <PlaybackDriver
+            motion={motion}
+            playing={playing}
+            speed={speed}
+            mirror={mirror}
+            loopA={loopA}
+            loopB={loopB}
+            metronome={metronome}
+            controlledTime={controlledTime}
+            timeRef={timeRef}
+            sampledRef={sampledRef}
+            gazeRef={gazeRef}
+            onTimeReport={onTimeReport}
+            onFinishedOnce={onFinishedOnce}
+          />
 
-        <StageCompass showCompass={showCompass} isDark={isDark} />
-        <DancerAvatar
-          sampledRef={sampledRef}
-          playing={isActivelyPlaying}
-          isDark={isDark}
-          showRibbons={showRibbons}
-          onLoadError={() => setModelFailed(true)}
-        />
-      </Canvas>
+          <StageCompass showCompass={showCompass} isDark={isDark} />
+          <DancerAvatar
+            key={retryKey}
+            sampledRef={sampledRef}
+            gazeRef={gazeRef}
+            playing={isActivelyPlaying}
+            mirror={mirror}
+            isDark={isDark}
+            showRibbons={showRibbons}
+            onLoaded={handleModelLoaded}
+            onLoadError={handleModelError}
+          />
+        </Canvas>
+
+        {/* Graceful non-blocking loading overlay while the 2.69 MB rigged GLB downloads on slow networks */}
+        {!modelLoaded && (
+          <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center gap-2 bg-paper-subtle/35 backdrop-blur-[1px]">
+            <div className="flex items-center gap-2 rounded-full border border-border bg-paper-elevated/92 px-3.5 py-1.5 shadow-xs">
+              <span className="h-3.5 w-3.5 animate-spin rounded-full border-2 border-vermilion/25 border-t-vermilion" />
+              <span className="font-serif text-xs text-ink">3D 舞者模型载入中…</span>
+            </div>
+          </div>
+        )}
+      </div>
     </WebGLErrorBoundary>
   );
 }

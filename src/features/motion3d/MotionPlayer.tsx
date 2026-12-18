@@ -271,7 +271,7 @@ export function MotionPlayer({
         view={viewPreset === 'top' ? 'three-quarter' : viewPreset}
         size={compact ? 140 : 185}
       />
-      <p className="text-[11px] text-ink-muted">2D 姿态降级视图（WebGL 不可用）</p>
+      <p className="text-[11px] text-ink-muted">2D 水墨姿态视图</p>
     </div>
   );
 
