@@ -899,10 +899,10 @@ export const extensionMotions: Motion[] = [
     ],
   },
 
-  // 60. 基训·射燕
+  // 60. 基训·射雁
   {
     id: 'jx-sheyan',
-    name: '射燕',
+    name: '射雁',
     pinyin: 'shè yàn',
     category: 'jixun',
     style: '古典舞基训·经典舞姿',
@@ -912,12 +912,12 @@ export const extensionMotions: Motion[] = [
     loop: true,
     mirrorable: true,
     description:
-      '中国古典舞极具流线动感的经典平衡舞姿（成人规范幅度）：主力左腿稳健直立，上身挺胸前倾而不塌背，动力右腿外开绷直向后上方如燕尾“射”出约95°–105°，双臂前展后拉如飞燕展翅。',
+      '中国古典舞极具流线动感的经典平衡舞姿（成人规范幅度，立身直腿小射雁变体，亦作射燕，区别于屈膝大射雁）：主力左腿稳健直立，上身挺胸前倾而不塌背，动力右腿外开绷直向后上方如雁翼“射”出约95°–105°，双臂前展后拉如飞雁展翅。',
     scoringJoints: ['pelvis', 'spine', 'chest', 'lThigh', 'rThigh', 'rShin', 'rFoot', 'lUpperArm', 'rUpperArm'],
     cues: [
       { t: 0, text: '丁字步提气立身，重心移至左主力腿' },
       { t: 2, text: '挺胸前倾，右腿外开绷直向后上方射出' },
-      { t: 4, text: '射燕定格，指尖至后脚尖成飞燕对拉长线' },
+      { t: 4, text: '射雁定格，指尖至后脚尖成飞雁对拉长线' },
       { t: 6.5, text: '核心控稳，平稳落腿收回' },
     ],
     keys: [
@@ -982,7 +982,7 @@ export const extensionMotions: Motion[] = [
         }),
         root: { pos: [0.05, 0, 0], rotY: 0 },
         hands: { l: 'lanhuazhang', r: 'lanhuazhang' },
-        gaze: '飞燕凌空远眺1点',
+        gaze: '飞雁凌空远眺1点',
         ease: 'inOut',
       },
       {

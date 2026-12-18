@@ -158,6 +158,17 @@ describe('motions registry completeness', () => {
     expect(gugeli?.meter).toBe('12/8');
     expect(gugeli?.description).toContain('12/8');
   });
+
+  it('matches BDA hand-shape and terminology conventions (pos-tabu 提襟拳, jx-sheyan 射雁)', () => {
+    const tabu = getMotion('pos-tabu');
+    expect(tabu).toBeDefined();
+    for (const key of tabu?.keys ?? []) {
+      expect(key.hands?.l).toBe('quan');
+      expect(key.hands?.r).toBe('lanhuazhang');
+    }
+    const sheyan = getMotion('jx-sheyan');
+    expect(sheyan?.name).toBe('射雁');
+  });
 });
 
 describe.each(allMotions.map((m) => [m.id, m] as const))(
