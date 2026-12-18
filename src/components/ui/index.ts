@@ -23,6 +23,8 @@ export {
 } from './Tabs';
 export { Sheet, BottomSheet, type SheetProps } from './Sheet';
 export { ProgressRing, type ProgressRingProps } from './ProgressRing';
+export { ProgressBar, type ProgressBarProps } from './ProgressBar';
 export { SectionHeader, type SectionHeaderProps } from './SectionHeader';
 export { EmptyState, type EmptyStateProps } from './EmptyState';
+export { InkDivider, type InkDividerProps } from './InkDivider';
 export { CourseCover, type CourseCoverProps } from './CourseCover';

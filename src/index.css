@@ -125,3 +125,89 @@ body {
 .no-scrollbar::-webkit-scrollbar {
   display: none;
 }
+
+/* Ink-wash markdown typography (.wy-prose) for lesson text & comparison blocks */
+.wy-prose {
+  color: var(--wy-ink);
+  font-size: 0.95rem;
+  line-height: 1.8;
+}
+.wy-prose > * + * {
+  margin-top: 0.85em;
+}
+.wy-prose h1,
+.wy-prose h2,
+.wy-prose h3,
+.wy-prose h4 {
+  font-family: var(--font-serif);
+  font-weight: 600;
+  color: var(--wy-ink);
+  line-height: 1.35;
+  margin-top: 1.35em;
+  margin-bottom: 0.45em;
+}
+.wy-prose h2 {
+  font-size: 1.2rem;
+}
+.wy-prose h3 {
+  font-size: 1.05rem;
+}
+.wy-prose strong {
+  color: var(--wy-ink);
+  font-weight: 600;
+}
+.wy-prose ul,
+.wy-prose ol {
+  padding-left: 1.35rem;
+}
+.wy-prose ul {
+  list-style-type: disc;
+}
+.wy-prose ol {
+  list-style-type: decimal;
+}
+.wy-prose li + li {
+  margin-top: 0.35em;
+}
+.wy-prose blockquote {
+  border-left: 3px solid var(--wy-vermilion);
+  background: var(--wy-paper-subtle);
+  padding: 0.65rem 1rem;
+  border-radius: 0 0.75rem 0.75rem 0;
+  color: var(--wy-ink-muted);
+}
+.wy-prose code {
+  border-radius: 0.35rem;
+  background: var(--wy-paper-subtle);
+  padding: 0.12rem 0.38rem;
+  font-size: 0.86em;
+}
+.wy-prose table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.88rem;
+  overflow-x: auto;
+  display: block;
+}
+.wy-prose th,
+.wy-prose td {
+  border: 1px solid var(--wy-border);
+  padding: 0.5rem 0.75rem;
+  text-align: left;
+}
+.wy-prose th {
+  background: var(--wy-paper-subtle);
+  font-family: var(--font-serif);
+  font-weight: 600;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}

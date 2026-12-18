@@ -39,13 +39,20 @@ export interface PoseKey {
   ease?: 'linear' | 'inOut' | 'hold';
 }
 
+/**
+ * Musical meter supported across motions and lesson music blocks.
+ * Convention: for compound meters (`6/8`, `12/8`), one "beat" is a dotted quarter
+ * (`6/8` = 2 beats per bar, `12/8` = 4 beats per bar), and `bpm` counts dotted-quarter beats.
+ */
+export type Meter = '2/4' | '3/4' | '4/4' | '6/8' | '12/8';
+
 export interface Motion {
   id: string;
   name: string;
   pinyin?: string;
   category: 'position' | 'jixun' | 'shenyun' | 'hantang' | 'dunhuang' | 'folk' | 'warmup';
   style?: string;
-  meter: '2/4' | '3/4' | '4/4';
+  meter: Meter;
   bpm: number;
   beats: number;
   loop: boolean;

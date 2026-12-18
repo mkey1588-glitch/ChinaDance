@@ -1,4 +1,4 @@
-import type { ReactElement } from 'react';
+import { useEffect, type ReactElement } from 'react';
 import { Link, NavLink, Outlet, useLocation } from 'react-router';
 import {
   BookOpen,
@@ -6,6 +6,7 @@ import {
   FlaskConical,
   Moon,
   Search,
+  Settings,
   Sparkles,
   Sun,
   User,
@@ -66,6 +67,10 @@ export function Layout(): ReactElement {
   const { theme, toggleTheme } = useTheme();
   const { pathname } = useLocation();
 
+  useEffect(() => {
+    window.scrollTo({ top: 0, behavior: 'instant' as ScrollBehavior });
+  }, [pathname]);
+
   return (
     <div className="min-h-dvh bg-paper text-ink lg:flex">
       {/* Desktop Left Sidebar (>=1024px) */}
@@ -75,7 +80,7 @@ export function Layout(): ReactElement {
       >
         <div className="flex items-center justify-between px-5 pt-6 pb-5">
           <Link to="/" className="group flex items-center gap-3 focus-visible:rounded-lg">
-            <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-vermilion font-serif text-lg font-bold text-white shadow-sm transition-transform group-hover:scale-[1.03]">
+            <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-vermilion font-serif text-lg font-bold text-white shadow-sm ring-1 ring-inset ring-white/30 transition-transform group-hover:scale-[1.03]">
               舞
             </span>
             <div>
@@ -110,12 +115,18 @@ export function Layout(): ReactElement {
                 key={item.to}
                 to={item.to}
                 end={item.end}
-                className={`group flex min-h-12 items-center gap-3 rounded-xl px-3.5 py-2.5 transition-all ${
+                className={`group relative flex min-h-12 items-center gap-3 overflow-hidden rounded-xl px-3.5 py-2.5 transition-all ${
                   active
-                    ? 'bg-vermilion-soft font-medium text-vermilion shadow-[inset_3px_0_0_0_var(--wy-vermilion)]'
+                    ? 'bg-vermilion-soft font-medium text-vermilion'
                     : 'text-ink-muted hover:bg-paper-subtle/80 hover:text-ink'
                 }`}
               >
+                {active && (
+                  <span
+                    aria-hidden="true"
+                    className="absolute left-0 top-2.5 bottom-2.5 w-1 rounded-r-full bg-vermilion"
+                  />
+                )}
                 <Icon
                   className={`h-5 w-5 shrink-0 transition-transform ${
                     active ? 'scale-105 text-vermilion' : 'text-ink-faint group-hover:text-ink'
@@ -131,7 +142,7 @@ export function Layout(): ReactElement {
         </nav>
 
         {/* Secondary Links & Theme Toggle */}
-        <div className="border-t border-border p-4 space-y-2">
+        <div className="border-t border-border p-4 space-y-1.5">
           <Link
             to="/library/glossary"
             className={`flex min-h-11 items-center gap-2.5 rounded-xl px-3 text-sm transition-colors ${
@@ -144,11 +155,23 @@ export function Layout(): ReactElement {
             <span>专业术语辞典</span>
           </Link>
 
+          <Link
+            to="/me/settings"
+            className={`flex min-h-11 items-center gap-2.5 rounded-xl px-3 text-sm transition-colors ${
+              pathname.startsWith('/me/settings')
+                ? 'bg-indigo-soft text-indigo font-medium'
+                : 'text-ink-muted hover:bg-paper-subtle hover:text-ink'
+            }`}
+          >
+            <Settings className="h-4 w-4 shrink-0" />
+            <span>偏好与数据</span>
+          </Link>
+
           <button
             type="button"
             onClick={toggleTheme}
             aria-label={theme === 'dark' ? '切换为宣纸浅色主题' : '切换为宿墨深色主题'}
-            className="flex min-h-11 w-full items-center justify-between rounded-xl border border-border bg-paper px-3.5 text-sm text-ink-muted transition-colors hover:border-ink/25 hover:text-ink cursor-pointer"
+            className="mt-1 flex min-h-11 w-full items-center justify-between rounded-xl border border-border bg-paper px-3.5 text-sm text-ink-muted transition-colors hover:border-ink/25 hover:text-ink cursor-pointer"
           >
             <span className="flex items-center gap-2.5">
               {theme === 'dark' ? (
@@ -170,7 +193,7 @@ export function Layout(): ReactElement {
         {/* Mobile Top Bar (<1024px) */}
         <header className="pt-safe sticky top-0 z-30 flex items-center justify-between border-b border-border bg-paper/90 px-4 py-2.5 backdrop-blur-md lg:hidden">
           <Link to="/" className="flex items-center gap-2.5">
-            <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-vermilion font-serif text-sm font-bold text-white shadow-xs">
+            <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-vermilion font-serif text-sm font-bold text-white shadow-xs ring-1 ring-inset ring-white/30">
               舞
             </span>
             <div className="leading-none">

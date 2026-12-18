@@ -1,3 +1,4 @@
+import type { Meter } from './motion';
 import type { WidgetId } from './widgets';
 
 export type DanceSystem =
@@ -55,7 +56,7 @@ export type Block =
       steps: { title: string; detail: string; count?: string; motionId?: string; t?: number }[];
     }
   | { type: 'common-errors'; items: { error: string; fix: string }[] }
-  | { type: 'music'; meter: '2/4' | '3/4' | '4/4'; bpm: number; description: string }
+  | { type: 'music'; meter: Meter; bpm: number; description: string }
   | { type: 'quiz'; questions: { q: string; options: string[]; answer: number; explain: string }[] }
   | { type: 'interactive'; widgetId: WidgetId; props?: Record<string, unknown> }
   | { type: 'compare'; left: { title: string; md: string }; right: { title: string; md: string } };
