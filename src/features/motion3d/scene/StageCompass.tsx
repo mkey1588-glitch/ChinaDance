@@ -123,15 +123,21 @@ function createCompassTexture(isDark: boolean): THREE.CanvasTexture | null {
  * Ink-wash dance studio floor mat + toggleable Beijing Dance Academy 8 方位点 compass.
  */
 export function StageCompass({ showCompass, isDark }: StageCompassProps): ReactElement {
-  const { floorGeo, floorMat, ringGeo, ringMat, compassGeo, compassMat, compassTex } = useMemo(() => {
-    const fGeo = new THREE.CircleGeometry(1.48, 48);
+  const { floorGeo, ringGeo, compassGeo } = useMemo(() => {
+    return {
+      floorGeo: new THREE.CircleGeometry(1.48, 48),
+      ringGeo: new THREE.RingGeometry(1.45, 1.485, 64),
+      compassGeo: new THREE.PlaneGeometry(2.72, 2.72),
+    };
+  }, []);
+
+  const { floorMat, ringMat, compassMat, compassTex } = useMemo(() => {
     const fMat = new THREE.MeshStandardMaterial({
       color: isDark ? '#211F1C' : '#EFE9DC',
       roughness: 0.94,
       metalness: 0.02,
     });
 
-    const rGeo = new THREE.RingGeometry(1.45, 1.485, 64);
     const rMat = new THREE.MeshBasicMaterial({
       color: isDark ? '#433E37' : '#C8BFA9',
       transparent: true,
@@ -139,7 +145,6 @@ export function StageCompass({ showCompass, isDark }: StageCompassProps): ReactE
       side: THREE.DoubleSide,
     });
 
-    const cGeo = new THREE.PlaneGeometry(2.72, 2.72);
     const tex = createCompassTexture(isDark);
     const cMat = new THREE.MeshBasicMaterial({
       map: tex ?? undefined,
@@ -149,11 +154,8 @@ export function StageCompass({ showCompass, isDark }: StageCompassProps): ReactE
     });
 
     return {
-      floorGeo: fGeo,
       floorMat: fMat,
-      ringGeo: rGeo,
       ringMat: rMat,
-      compassGeo: cGeo,
       compassMat: cMat,
       compassTex: tex,
     };
@@ -162,14 +164,19 @@ export function StageCompass({ showCompass, isDark }: StageCompassProps): ReactE
   useEffect(() => {
     return () => {
       floorGeo.dispose();
-      floorMat.dispose();
       ringGeo.dispose();
-      ringMat.dispose();
       compassGeo.dispose();
+    };
+  }, [floorGeo, ringGeo, compassGeo]);
+
+  useEffect(() => {
+    return () => {
+      floorMat.dispose();
+      ringMat.dispose();
       compassMat.dispose();
       compassTex?.dispose();
     };
-  }, [floorGeo, floorMat, ringGeo, ringMat, compassGeo, compassMat, compassTex]);
+  }, [floorMat, ringMat, compassMat, compassTex]);
 
   return (
     <group>

@@ -90,10 +90,15 @@ export function DancerAvatar({
   useEffect(() => {
     return () => {
       materials.dispose();
+    };
+  }, [materials]);
+
+  useEffect(() => {
+    return () => {
       geometries.dispose();
       customGeos.dispose();
     };
-  }, [materials, geometries, customGeos]);
+  }, [geometries, customGeos]);
 
   const rootRef = useRef<THREE.Group>(null);
   const skirtGroupRef = useRef<THREE.Group>(null);

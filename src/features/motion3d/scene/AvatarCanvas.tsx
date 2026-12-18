@@ -266,7 +266,7 @@ export default function AvatarCanvas({
   return (
     <WebGLErrorBoundary fallback={fallback}>
       <Canvas
-        shadows
+        shadows="percentage"
         dpr={[1, 2]}
         camera={{ position: initialCam.pos, fov: 38, near: 0.1, far: 30 }}
         gl={{ antialias: true, powerPreference: 'high-performance', alpha: false }}
