@@ -361,20 +361,45 @@ export function PoseFigure({
     const torsoPath = `M ${m.lShoulder.x.toFixed(1)} ${(m.lShoulder.y + 0.8).toFixed(1)} Q ${neckBaseL.x.toFixed(1)} ${neckBaseL.y.toFixed(1)} ${m.neck.x.toFixed(1)} ${(m.neck.y + 1.8).toFixed(1)} Q ${neckBaseR.x.toFixed(1)} ${neckBaseR.y.toFixed(1)} ${m.rShoulder.x.toFixed(1)} ${(m.rShoulder.y + 0.8).toFixed(1)} Q ${waistR.x.toFixed(1)} ${waistR.y.toFixed(1)} ${m.rHip.x.toFixed(1)} ${m.rHip.y.toFixed(1)} Q ${m.pelvis.x.toFixed(1)} ${(m.pelvis.y + 2.2).toFixed(1)} ${m.lHip.x.toFixed(1)} ${m.lHip.y.toFixed(1)} Q ${waistL.x.toFixed(1)} ${waistL.y.toFixed(1)} ${m.lShoulder.x.toFixed(1)} ${(m.lShoulder.y + 0.8).toFixed(1)} Z`;
 
     // Poetic two-layer sweeping ink-wash gauze dance skirt (水墨轻纱飘逸裙摆)
+    // Dynamically drapes over wide plié knees (e.g. jx-dun) while staying gracefully flared in standing poses!
     const flareDirL = m.lHip.x >= m.rHip.x ? 1 : -1;
+    const kneeLBelow = m.lKnee.y > m.lHip.y - 2;
+    const kneeRBelow = m.rKnee.y > m.rHip.y - 2;
+    const rawHemLX = m.lHip.x + (m.lKnee.x - m.lHip.x) * 0.62 + flareDirL * 12;
+    const rawHemRX = m.rHip.x + (m.rKnee.x - m.rHip.x) * 0.62 - flareDirL * 12;
+    const hemLX =
+      kneeLBelow && flareDirL > 0
+        ? Math.max(rawHemLX, m.lKnee.x + 5)
+        : kneeLBelow && flareDirL < 0
+          ? Math.min(rawHemLX, m.lKnee.x - 5)
+          : rawHemLX;
+    const hemRX =
+      kneeRBelow && flareDirL > 0
+        ? Math.min(rawHemRX, m.rKnee.x - 5)
+        : kneeRBelow && flareDirL < 0
+          ? Math.max(rawHemRX, m.rKnee.x + 5)
+          : rawHemRX;
     const hemL = {
-      x: m.lHip.x + (m.lKnee.x - m.lHip.x) * 0.56 + flareDirL * 12,
-      y: m.lHip.y + Math.max(19, (m.lKnee.y - m.lHip.y) * 0.68),
+      x: hemLX,
+      y: m.lHip.y + Math.max(19, (m.lKnee.y - m.lHip.y) * 0.72),
     };
     const hemR = {
-      x: m.rHip.x + (m.rKnee.x - m.rHip.x) * 0.56 - flareDirL * 12,
-      y: m.rHip.y + Math.max(19, (m.rKnee.y - m.rHip.y) * 0.68),
+      x: hemRX,
+      y: m.rHip.y + Math.max(19, (m.rKnee.y - m.rHip.y) * 0.72),
     };
-    const skirtPath = `M ${waistL.x.toFixed(1)} ${(waistL.y + 0.8).toFixed(1)} Q ${(m.lHip.x + flareDirL * 4.5).toFixed(1)} ${(m.lHip.y + 6).toFixed(1)} ${hemL.x.toFixed(1)} ${hemL.y.toFixed(1)} Q ${((hemL.x + hemR.x) * 0.5).toFixed(1)} ${(Math.max(hemL.y, hemR.y) + 7.5).toFixed(1)} ${hemR.x.toFixed(1)} ${hemR.y.toFixed(1)} Q ${(m.rHip.x - flareDirL * 4.5).toFixed(1)} ${(m.rHip.y + 6).toFixed(1)} ${waistR.x.toFixed(1)} ${(waistR.y + 0.8).toFixed(1)} Z`;
+    const ctrlLX =
+      flareDirL > 0
+        ? Math.max(m.lHip.x + 5, (m.lHip.x + hemL.x) * 0.5 + 3)
+        : Math.min(m.lHip.x - 5, (m.lHip.x + hemL.x) * 0.5 - 3);
+    const ctrlRX =
+      flareDirL > 0
+        ? Math.min(m.rHip.x - 5, (m.rHip.x + hemR.x) * 0.5 - 3)
+        : Math.max(m.rHip.x + 5, (m.rHip.x + hemR.x) * 0.5 + 3);
+    const skirtPath = `M ${waistL.x.toFixed(1)} ${(waistL.y + 0.8).toFixed(1)} Q ${ctrlLX.toFixed(1)} ${(m.lHip.y + 6).toFixed(1)} ${hemL.x.toFixed(1)} ${hemL.y.toFixed(1)} Q ${((hemL.x + hemR.x) * 0.5).toFixed(1)} ${(Math.max(hemL.y, hemR.y) + 8).toFixed(1)} ${hemR.x.toFixed(1)} ${hemR.y.toFixed(1)} Q ${ctrlRX.toFixed(1)} ${(m.rHip.y + 6).toFixed(1)} ${waistR.x.toFixed(1)} ${(waistR.y + 0.8).toFixed(1)} Z`;
 
     const veilHemL = { x: hemL.x + flareDirL * 8.5, y: hemL.y + 6.5 };
     const veilHemR = { x: hemR.x - flareDirL * 8.5, y: hemR.y + 6.5 };
-    const veilPath = `M ${waistL.x.toFixed(1)} ${(waistL.y + 1.2).toFixed(1)} Q ${(m.lHip.x + flareDirL * 9).toFixed(1)} ${(m.lHip.y + 7).toFixed(1)} ${veilHemL.x.toFixed(1)} ${veilHemL.y.toFixed(1)} Q ${((veilHemL.x + veilHemR.x) * 0.5).toFixed(1)} ${(Math.max(veilHemL.y, veilHemR.y) + 9).toFixed(1)} ${veilHemR.x.toFixed(1)} ${veilHemR.y.toFixed(1)} Q ${(m.rHip.x - flareDirL * 9).toFixed(1)} ${(m.rHip.y + 7).toFixed(1)} ${waistR.x.toFixed(1)} ${(waistR.y + 1.2).toFixed(1)} Z`;
+    const veilPath = `M ${waistL.x.toFixed(1)} ${(waistL.y + 1.2).toFixed(1)} Q ${(ctrlLX + flareDirL * 4.5).toFixed(1)} ${(m.lHip.y + 7).toFixed(1)} ${veilHemL.x.toFixed(1)} ${veilHemL.y.toFixed(1)} Q ${((veilHemL.x + veilHemR.x) * 0.5).toFixed(1)} ${(Math.max(veilHemL.y, veilHemR.y) + 9.5).toFixed(1)} ${veilHemR.x.toFixed(1)} ${veilHemR.y.toFixed(1)} Q ${(ctrlRX - flareDirL * 4.5).toFixed(1)} ${(m.rHip.y + 7).toFixed(1)} ${waistR.x.toFixed(1)} ${(waistR.y + 1.2).toFixed(1)} Z`;
 
     // Delicate calligraphic 朱红 silk waist ribbon + soft trailing sash streamers
     const sashPath = `M ${waistL.x.toFixed(1)} ${(waistL.y + 0.8).toFixed(1)} Q ${m.spine.x.toFixed(1)} ${(m.spine.y + 2.8).toFixed(1)} ${waistR.x.toFixed(1)} ${(waistR.y + 0.8).toFixed(1)}`;
@@ -496,31 +521,31 @@ export function PoseFigure({
           <stop offset="70%" stopColor="var(--wy-indigo, #2F4F5F)" stopOpacity="0.02" />
           <stop offset="100%" stopColor="currentColor" stopOpacity="0" />
         </radialGradient>
-        <linearGradient id={headInkId} x1="0%" y1="0%" x2="0%" y2="100%">
-          <stop offset="0%" stopColor="var(--wy-indigo, #2F4F5F)" stopOpacity="0.82" />
-          <stop offset="100%" stopColor="currentColor" stopOpacity="0.68" />
+        <linearGradient id={headInkId} x1="0%" y1="0%" x2="25%" y2="100%">
+          <stop offset="0%" stopColor="var(--wy-indigo, #365C6E)" stopOpacity="0.8" />
+          <stop offset="100%" stopColor="var(--wy-indigo, #24404E)" stopOpacity="0.64" />
         </linearGradient>
         <linearGradient id={limbInkId} x1="0%" y1="0%" x2="0%" y2="100%">
-          <stop offset="0%" stopColor="var(--wy-indigo, #2F4F5F)" stopOpacity="0.72" />
-          <stop offset="100%" stopColor="currentColor" stopOpacity="0.56" />
+          <stop offset="0%" stopColor="var(--wy-indigo, #355B6D)" stopOpacity="0.66" />
+          <stop offset="100%" stopColor="currentColor" stopOpacity="0.5" />
         </linearGradient>
         <linearGradient id={armInkId} x1="0%" y1="0%" x2="100%" y2="100%">
-          <stop offset="0%" stopColor="var(--wy-indigo, #2F4F5F)" stopOpacity="0.76" />
-          <stop offset="100%" stopColor="var(--wy-indigo, #2F4F5F)" stopOpacity="0.52" />
+          <stop offset="0%" stopColor="var(--wy-indigo, #3A6478)" stopOpacity="0.72" />
+          <stop offset="100%" stopColor="var(--wy-indigo, #3A6478)" stopOpacity="0.46" />
         </linearGradient>
-        <linearGradient id={tunicGradId} x1="0%" y1="0%" x2="0%" y2="100%">
-          <stop offset="0%" stopColor="var(--wy-indigo, #2F4F5F)" stopOpacity="0.62" />
-          <stop offset="55%" stopColor="var(--wy-indigo, #2F4F5F)" stopOpacity="0.74" />
-          <stop offset="100%" stopColor="currentColor" stopOpacity="0.76" />
+        <linearGradient id={tunicGradId} x1="0%" y1="0%" x2="20%" y2="100%">
+          <stop offset="0%" stopColor="var(--wy-indigo, #457286)" stopOpacity="0.52" />
+          <stop offset="55%" stopColor="var(--wy-indigo, #325769)" stopOpacity="0.68" />
+          <stop offset="100%" stopColor="var(--wy-indigo, #274452)" stopOpacity="0.72" />
         </linearGradient>
         <linearGradient id={skirtGradId} x1="0%" y1="0%" x2="0%" y2="100%">
-          <stop offset="0%" stopColor="var(--wy-indigo, #2F4F5F)" stopOpacity="0.44" />
-          <stop offset="60%" stopColor="var(--wy-indigo, #2F4F5F)" stopOpacity="0.22" />
-          <stop offset="100%" stopColor="var(--wy-indigo, #2F4F5F)" stopOpacity="0.06" />
+          <stop offset="0%" stopColor="var(--wy-indigo, #3C6A7E)" stopOpacity="0.46" />
+          <stop offset="60%" stopColor="var(--wy-indigo, #4D7D91)" stopOpacity="0.24" />
+          <stop offset="100%" stopColor="var(--wy-indigo, #4D7D91)" stopOpacity="0.08" />
         </linearGradient>
         <linearGradient id={veilGradId} x1="0%" y1="0%" x2="0%" y2="100%">
-          <stop offset="0%" stopColor="var(--wy-indigo, #2F4F5F)" stopOpacity="0.22" />
-          <stop offset="100%" stopColor="var(--wy-indigo, #2F4F5F)" stopOpacity="0.02" />
+          <stop offset="0%" stopColor="var(--wy-indigo, #4B7A8E)" stopOpacity="0.24" />
+          <stop offset="100%" stopColor="var(--wy-indigo, #4B7A8E)" stopOpacity="0.03" />
         </linearGradient>
         {/* Poetic warm cinnabar ink-bloom radial wash for focus areas (zero dotted red pins!) */}
         <radialGradient id={focusGlowId} cx="50%" cy="50%" r="50%">

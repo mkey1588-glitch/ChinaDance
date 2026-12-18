@@ -308,11 +308,31 @@ describe('retargetBip01: Chinese dance hand shapes & 64-motion grounding stress 
       }
     });
 
-    expect(strippedOverlays).toBeGreaterThan(500); // 242 straps + 317 hip bow tris
+    expect(strippedOverlays).toBeGreaterThan(280); // 317 detached hip bow tris (watertight shoulder panels preserved!)
     expect(taperedLegVerts).toBeGreaterThan(100);
     expect(strippedNapeTris).toBeGreaterThan(250);
     expect(tuckedShellVerts).toBeGreaterThan(50);
-    expect(trimmedBobCards).toBeGreaterThan(150);
+    expect(trimmedBobCards).toBeGreaterThan(280); // strips all choppy nape & jaw-dangling bob cards while preserving eyelashes & bangs!
+
+    // Verify eyelashes (z > 0.038, y ~ 1.60..1.62) remained 100% intact on f003_opacity while jaw spikes (minY < 1.58, z < 0.02) were removed
+    gltf.scene.traverse((o) => {
+      const sm = o as THREE.SkinnedMesh;
+      if (!sm.isSkinnedMesh) return;
+      const mname = ((sm.material as THREE.Material)?.name || '').toLowerCase();
+      if (!mname.includes('opacity')) return;
+      const pos = sm.geometry.getAttribute('position');
+      const idx = sm.geometry.getIndex()!;
+      const vTmp = new THREE.Vector3();
+      let eyelashVerts = 0;
+      for (let i = 0; i < idx.count; i++) {
+        const vi = idx.getX(i);
+        vTmp.fromBufferAttribute(pos, vi);
+        sm.applyBoneTransform(vi, vTmp);
+        vTmp.applyMatrix4(sm.matrixWorld);
+        if (vTmp.z > 0.036 && vTmp.y > 1.595 && vTmp.y < 1.626) eyelashVerts++;
+      }
+      expect(eyelashVerts).toBeGreaterThan(100);
+    });
 
     // Crucial invariant: every skinned vertex stays cleanly within realistic human body bounds (zero exploded spikes!)
     const v3 = new THREE.Vector3();
@@ -420,8 +440,62 @@ describe('retargetBip01: Chinese dance hand shapes & 64-motion grounding stress 
           expect(y, `${id} skirt above floor`).toBeGreaterThanOrEqual(0.025);
         }
       });
+
+      // Crucial regression check: in grand plié (jx-dun@t=4), the outer gauze skirt MUST drape over the wide open knees
+      // (max |x| >= knee |x| + 0.05m), NEVER collapsing inward between the thighs!
+      if (id === 'jx-dun') {
+        const lKnee = getBip01JointWorldPos(rig, 'Bip01_L_Calf')!;
+        const rKnee = getBip01JointWorldPos(rig, 'Bip01_R_Calf')!;
+        const outer = costume.worldGroup.getObjectByName('ClassicalGauzeSkirtOuter') as THREE.Mesh;
+        expect(outer).toBeTruthy();
+        const pos = outer.geometry.getAttribute('position');
+        let maxX = -Infinity;
+        let minX = Infinity;
+        for (let i = 0; i < pos.count; i++) {
+          const x = pos.getX(i);
+          if (x > maxX) maxX = x;
+          if (x < minX) minX = x;
+        }
+        expect(maxX, 'jx-dun@4 outer skirt covers left knee').toBeGreaterThan(lKnee.x + 0.04);
+        expect(minX, 'jx-dun@4 outer skirt covers right knee').toBeLessThan(rKnee.x - 0.04);
+      }
     }
     costume.dispose();
+  });
+
+  it('keeps chest balanced over planted feet across all 64 motions (zero falling-mannequin leans)', () => {
+    const vHeel = new THREE.Vector3();
+    const vToe = new THREE.Vector3();
+    for (const motion of allMotions) {
+      for (let s = 0; s <= 8; s++) {
+        const t = (motion.beats * s) / 8;
+        const sp = samplePose(motion, t);
+        applyPoseToBip01(rig, sp, true);
+        if (Math.abs(sp.root.rotY) >= 20) continue;
+
+        const fcL = rig.leftFootContact!;
+        const fcR = rig.rightFootContact!;
+        const lMinY = Math.min(
+          vHeel.copy(fcL.heelLocal).applyMatrix4(fcL.footBone.matrixWorld).y,
+          vToe.copy(fcL.toeLocal).applyMatrix4((fcL.toeBone ?? fcL.footBone).matrixWorld).y,
+        );
+        const rMinY = Math.min(
+          vHeel.copy(fcR.heelLocal).applyMatrix4(fcR.footBone.matrixWorld).y,
+          vToe.copy(fcR.toeLocal).applyMatrix4((fcR.toeBone ?? fcR.footBone).matrixWorld).y,
+        );
+        if (lMinY < 0.05 && rMinY < 0.05) {
+          const lF = getBip01JointWorldPos(rig, 'Bip01_L_Foot')!;
+          const rF = getBip01JointWorldPos(rig, 'Bip01_R_Foot')!;
+          const ch = getBip01JointWorldPos(rig, 'Bip01_Spine2')!;
+          const minBase = Math.min(lF.x, rF.x) - 0.14;
+          const maxBase = Math.max(lF.x, rF.x) + 0.14;
+          expect(
+            ch.x >= minBase && ch.x <= maxBase,
+            `${motion.id}@${t.toFixed(2)} chestX=${ch.x.toFixed(2)} outside [${minBase.toFixed(2)}, ${maxBase.toFixed(2)}]`,
+          ).toBe(true);
+        }
+      }
+    }
   });
 
   it('retargets all 64 production motions with finite transforms and clean floor grounding', () => {

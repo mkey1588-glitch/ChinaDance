@@ -79,21 +79,21 @@ function createWaterSleeveTextures(
         g = isDark ? 108 : 34;
         b = isDark ? 124 : 58;
       } else if (isDark) {
-        // Dark ink stage: glowing 月白真丝 -> 浅青碧 -> 霞珊瑚
-        const tMid = smoothstep(0.12, 0.62, v);
-        const tTip = smoothstep(0.54, 0.96, v);
-        r = 248 * (1 - tMid) + 154 * tMid;
-        g = 244 * (1 - tMid) + 208 * tMid;
-        b = 238 * (1 - tMid) + 226 * tMid;
+        // Dark ink stage: luminous glowing 月白真丝 -> 清透青碧 -> 霞珊瑚 (high contrast even over white bodice!)
+        const tMid = smoothstep(0.08, 0.56, v);
+        const tTip = smoothstep(0.5, 0.94, v);
+        r = 228 * (1 - tMid) + 122 * tMid;
+        g = 240 * (1 - tMid) + 204 * tMid;
+        b = 244 * (1 - tMid) + 224 * tMid;
 
-        r = r * (1 - tTip) + 238 * tTip;
-        g = g * (1 - tTip) + 120 * tTip;
-        b = b * (1 - tTip) + 138 * tTip;
+        r = r * (1 - tTip) + 242 * tTip;
+        g = g * (1 - tTip) + 114 * tTip;
+        b = b * (1 - tTip) + 136 * tTip;
 
-        // Soft luminous silk rim shimmer
-        r = r + (255 - r) * softRim * 0.28;
-        g = g + (252 - g) * softRim * 0.28;
-        b = b + (248 - b) * softRim * 0.28;
+        // Soft luminous celadon-ivory silk rim shimmer
+        r = r + (255 - r) * softRim * 0.34;
+        g = g + (252 - g) * softRim * 0.34;
+        b = b + (248 - b) * softRim * 0.34;
       } else {
         // Light 宣纸 studio: poetic ethereal 青瓷雾蓝 -> 烟霞淡青 -> 淡朱霞红 (soft feathery chiffon, ZERO stiff paper border!)
         const tMid = smoothstep(0.08, 0.54, v);
@@ -176,8 +176,9 @@ export function RibbonTrail({
   const scratchTan = useRef(new THREE.Vector3());
   const scratchSide = useRef(new THREE.Vector3());
   const scratchPrevSide = useRef(new THREE.Vector3(1, 0, 0));
+  const scratchView = useRef(new THREE.Vector3());
+  const scratchAlt = useRef(new THREE.Vector3());
   const scratchUp = useRef(new THREE.Vector3(0, 1, 0));
-  const scratchFwd = useRef(new THREE.Vector3(0, 0, 1));
 
   const { geometry, material, colorMap, alphaMap } = useMemo(() => {
     const geom = new THREE.BufferGeometry();
@@ -212,7 +213,7 @@ export function RibbonTrail({
       alphaMap: aTex ?? undefined,
       color: new THREE.Color('#FFFFFF'),
       transparent: true,
-      opacity: isDark ? 0.82 : 0.78,
+      opacity: isDark ? 0.88 : 0.84,
       side: THREE.DoubleSide,
       depthWrite: false,
     });
@@ -249,13 +250,15 @@ export function RibbonTrail({
     anchor.getWorldPosition(head);
 
     const resetDrape = () => {
+      const outSign = head.x >= 0 ? 1 : -1;
       for (let i = 0; i < TRAIL_SEGMENTS; i++) {
         const frac = i / (TRAIL_SEGMENTS - 1);
-        const y = Math.max(0.03, head.y - i * SEGMENT_REST_LEN * 0.88);
-        const swayX = Math.sin(frac * Math.PI * 1.1) * 0.06 * (head.x >= 0 ? 1 : -1);
-        const z = head.z - i * SEGMENT_REST_LEN * 0.36;
-        pts[i].set(head.x + swayX, y, z);
-        prevPts[i].set(head.x + swayX, y, z);
+        const y = Math.max(0.03, head.y - i * SEGMENT_REST_LEN * 0.84);
+        // Poetic S-curve outward silk billow (never two stiff vertical icicles!)
+        const sweepX = outSign * (0.14 * Math.pow(frac, 1.15) + 0.055 * Math.sin(frac * Math.PI * 1.4));
+        const z = head.z - i * SEGMENT_REST_LEN * 0.24 + Math.sin(frac * Math.PI) * 0.03;
+        pts[i].set(head.x + sweepX, y, z);
+        prevPts[i].set(head.x + sweepX, y, z);
       }
       initializedRef.current = true;
     };
@@ -315,10 +318,13 @@ export function RibbonTrail({
     const tan = scratchTan.current;
     const side = scratchSide.current;
     const prevSide = scratchPrevSide.current;
+    const viewDir = scratchView.current;
+    const altSide = scratchAlt.current;
     const up = scratchUp.current;
-    const fwd = scratchFwd.current;
+    const camPos = state.camera.position;
 
     for (let i = 0; i < TRAIL_SEGMENTS; i++) {
+      const p = pts[i];
       const prev = pts[Math.max(0, i - 1)];
       const next = pts[Math.min(TRAIL_SEGMENTS - 1, i + 1)];
       tan.subVectors(next, prev);
@@ -328,30 +334,38 @@ export function RibbonTrail({
         tan.normalize();
       }
 
-      // Twist-free reference axis even when sleeve hangs vertically downward
-      if (Math.abs(tan.y) > 0.86) {
-        side.crossVectors(tan, fwd);
+      // Camera-facing silk ribbon axis (tan x viewDir): eliminates BOTH edge-on vanishing during horizontal
+      // sweeps (sy-yunshou!) AND the 90-degree flip discontinuity at |tan.y| = 0.86!
+      viewDir.subVectors(camPos, p);
+      if (viewDir.lengthSq() < 1e-5) {
+        viewDir.set(0, 0, 1);
       } else {
-        side.crossVectors(tan, up);
+        viewDir.normalize();
       }
+      side.crossVectors(tan, viewDir);
       if (side.lengthSq() < 1e-4) {
-        side.set(1, 0, 0);
-      } else {
-        side.normalize();
+        side.crossVectors(tan, up);
+        if (side.lengthSq() < 1e-4) side.set(1, 0, 0);
       }
+      side.normalize();
+
+      // Gentle 3D undulating silk twist (±18 deg) so ribbon catches spatial depth without ever going edge-on
+      const frac = i / (TRAIL_SEGMENTS - 1);
+      const rollSin = Math.sin(elapsed * 2.1 - frac * 4.2) * 0.32 * frac;
+      altSide.crossVectors(tan, side).normalize();
+      side.addScaledVector(altSide, rollSin).normalize();
+
       if (i > 0 && side.dot(prevSide) < 0) {
         side.negate();
       }
       prevSide.copy(side);
 
-      const frac = i / (TRAIL_SEGMENTS - 1);
       // Graceful flared classical water-sleeve bell profile (narrow at wrist cuff, blossoming broadly through body!)
       const halfW =
         RIBBON_HALF_WIDTH *
-        (0.38 + 0.92 * Math.sin(frac * Math.PI * 0.78)) *
-        (1 - Math.pow(frac, 2.2) * 0.45);
+        (0.42 + 0.94 * Math.sin(frac * Math.PI * 0.78)) *
+        (1 - Math.pow(frac, 2.2) * 0.42);
 
-      const p = pts[i];
       const baseIdx = i * 6;
       arr[baseIdx] = p.x - side.x * halfW;
       arr[baseIdx + 1] = p.y - side.y * halfW;

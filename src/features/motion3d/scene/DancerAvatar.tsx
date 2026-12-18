@@ -108,7 +108,7 @@ export function DancerAvatar({
           gazeRef.current,
           mirrorRef.current,
         );
-        costume.update(rig, 0, 0);
+        costume.update(rig, 0, 0, camera.position);
 
         instanceRef.current = instance;
         rigRef.current = rig;
@@ -201,7 +201,7 @@ export function DancerAvatar({
       gazeRef.current,
       mirrorRef.current,
     );
-    costumeRef.current?.update(rig, dt, elapsed);
+    costumeRef.current?.update(rig, dt, elapsed, state.camera.position);
   });
 
   if (!readyScene) {

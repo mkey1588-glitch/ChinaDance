@@ -8,9 +8,9 @@ const STREAMER_SEGS = 14;
 export interface DancerCostumeRig {
   /** World-space dynamic costume group (gauze skirt + waist sash + Verlet silk streamers). */
   worldGroup: THREE.Group;
-  /** Head-attached classical chignon hair bun + celadon-jade hairpin group. */
+  /** Head-attached classical chignon hair bun + jade-gold hairpin group. */
   hairGroup: THREE.Group | null;
-  update: (rig: Bip01Rig, dt: number, elapsedSec: number) => void;
+  update: (rig: Bip01Rig, dt: number, elapsedSec: number, cameraWorldPos?: THREE.Vector3) => void;
   setTheme: (isDark: boolean) => void;
   dispose: () => void;
 }
@@ -144,42 +144,49 @@ function createGauzeSkirtTextures(isOuter: boolean): {
       let alpha: number;
 
       if (isOuter) {
-        // Outer translucent silk chiffon veil:
-        // Soft luminous 月白 -> painterly 青瓷水墨蓝 -> 远山烟黛青 with wispy feathered scalloped hem!
-        const tMid = smoothstep(0.06, 0.54, v);
-        const tDeep = smoothstep(0.45, 0.94, v + (mistWave - 0.5) * 0.22);
-        const hemAccent = smoothstep(0.84, 0.94, v) * (1 - smoothstep(0.94, 0.99, v));
+        // Outer translucent pleated silk chiffon veil:
+        // Luminous 月白 -> painterly 青瓷雾蓝 -> 远山烟黛青 with crisp delicate pleated drape & subtle 霞红 silk hem!
+        const tMid = smoothstep(0.08, 0.56, v);
+        const tDeep = smoothstep(0.46, 0.95, v + (mistWave - 0.5) * 0.2);
+        const pleatBand = 0.5 + 0.5 * Math.sin(theta * 14 + 0.35);
+        const hemTrim = smoothstep(0.91, 0.96, v) * (1 - smoothstep(0.97, 1.0, v));
 
-        // Base 月白 #F0F5F4 -> 青瓷雾蓝 #9CC0CD -> 烟黛青 #446B80
-        r = 240 * (1 - tMid) + 156 * tMid;
-        g = 245 * (1 - tMid) + 192 * tMid;
-        b = 244 * (1 - tMid) + 205 * tMid;
+        // Base 月白 #ECF3F4 -> 青瓷雾蓝 #8CB6C6 -> 远山烟黛青 #3A6076
+        r = 236 * (1 - tMid) + 140 * tMid;
+        g = 243 * (1 - tMid) + 182 * tMid;
+        b = 244 * (1 - tMid) + 198 * tMid;
 
-        r = r * (1 - tDeep) + 64 * tDeep;
-        g = g * (1 - tDeep) + 104 * tDeep;
-        b = b * (1 - tDeep) + 126 * tDeep;
+        r = r * (1 - tDeep) + 58 * tDeep;
+        g = g * (1 - tDeep) + 96 * tDeep;
+        b = b * (1 - tDeep) + 118 * tDeep;
 
-        // Whisper-soft warm霞红 mist along trailing silk edge
-        r = r * (1 - hemAccent * 0.26) + 196 * (hemAccent * 0.26);
-        g = g * (1 - hemAccent * 0.2) + 108 * (hemAccent * 0.2);
-        b = b * (1 - hemAccent * 0.18) + 120 * (hemAccent * 0.18);
+        // Subtle silk pleat luminance modulation so chiffon folds catch light softly
+        const pleatShade = 0.92 + 0.11 * pleatBand * smoothstep(0.12, 0.7, v);
+        r *= pleatShade;
+        g *= pleatShade;
+        b *= pleatShade;
 
-        // Airy chiffon translucency: soft waist -> ethereal sheer mid-drape -> gossamer dissolved hem!
-        const waistFade = smoothstep(0.0, 0.04, v);
-        const foldGlow = 0.08 * Math.sin(theta * 9 + 0.4) * v;
-        const midOpacity = 0.64 * (1 - v * 0.48) + 0.08 * mistWave + foldGlow;
-        const endFeather = 1 - smoothstep(0.86, 1.0, v);
-        alpha = waistFade * Math.max(0, Math.min(0.76, midOpacity)) * endFeather;
+        // Delicate warm 霞红 silk edge accent along wavy finished hem
+        r = r * (1 - hemTrim * 0.32) + 196 * (hemTrim * 0.32);
+        g = g * (1 - hemTrim * 0.26) + 96 * (hemTrim * 0.26);
+        b = b * (1 - hemTrim * 0.22) + 112 * (hemTrim * 0.22);
+
+        // Airy translucent chiffon with crisp silk hem (only 4% bottom anti-alias feather — NO blurry hologram fog!)
+        const waistFade = smoothstep(0.0, 0.035, v);
+        const foldOpacity = 0.08 * pleatBand * v;
+        const bodyOpacity = 0.54 + 0.08 * v + 0.06 * mistWave + foldOpacity;
+        const hemEdge = 1 - smoothstep(0.955, 1.0, v);
+        alpha = waistFade * Math.max(0, Math.min(0.74, bodyOpacity)) * hemEdge;
       } else {
-        // Inner soft silk mist lining: luminous 月白 -> 浅烟青 fading softly mid-thigh (masks hip stretch cleanly!)
-        const tGrad = smoothstep(0.06, 0.92, v + (mistWave - 0.5) * 0.12);
-        r = 242 * (1 - tGrad) + 140 * tGrad;
-        g = 246 * (1 - tGrad) + 174 * tGrad;
-        b = 245 * (1 - tGrad) + 188 * tGrad;
+        // Inner sheer celadon-mist silk lining: delicate translucent veil (NEVER opaque white briefs/diaper!)
+        const tGrad = smoothstep(0.05, 0.92, v + (mistWave - 0.5) * 0.14);
+        r = 224 * (1 - tGrad) + 112 * tGrad;
+        g = 236 * (1 - tGrad) + 150 * tGrad;
+        b = 238 * (1 - tGrad) + 168 * tGrad;
 
         const waistFade = smoothstep(0.0, 0.03, v);
-        const endFeather = 1 - smoothstep(0.74, 1.0, v);
-        alpha = waistFade * (0.76 - 0.36 * v) * endFeather;
+        const hemEdge = 1 - smoothstep(0.93, 1.0, v);
+        alpha = waistFade * (0.38 + 0.06 * mistWave - 0.08 * v) * hemEdge;
       }
 
       const idx = (y * w + x) * 4;
@@ -287,7 +294,7 @@ function buildClassicalHairBun(
   headBindWorldMatInv: THREE.Matrix4,
   isDark: boolean,
   ownedDisposables: Array<{ dispose: () => void }>,
-): THREE.Group {
+): { hairGroup: THREE.Group; hairMat: THREE.MeshPhysicalMaterial } {
   const hairGroup = new THREE.Group();
   hairGroup.name = 'ClassicalDancerChignon';
 
@@ -299,37 +306,37 @@ function buildClassicalHairBun(
   if (hairBump) ownedDisposables.push(hairBump);
 
   const hairMat = new THREE.MeshPhysicalMaterial({
-    color: new THREE.Color(isDark ? '#F0EAE4' : '#E5DFDA'),
+    color: new THREE.Color(isDark ? '#F0EAE4' : '#E2DCD6'),
     ...(hairColor ? { map: hairColor } : {}),
-    ...(hairBump ? { bumpMap: hairBump, bumpScale: 0.0028 } : {}),
+    ...(hairBump ? { bumpMap: hairBump, bumpScale: 0.0026 } : {}),
     roughness: 0.56,
     metalness: 0.0,
-    sheen: 0.32,
-    sheenRoughness: 0.45,
+    sheen: 0.3,
+    sheenRoughness: 0.46,
     sheenColor: new THREE.Color('#4B3A33'),
     envMapIntensity: isDark ? 0.45 : 0.35,
   });
   ownedDisposables.push(hairMat);
 
   // All sub-parts positioned directly in bind-pose world meters (head crown y=1.731, back z=-0.158)
-  // Classic Beijing Dance Academy high-mid classical chignon: gracefully crowns the front silhouette
-  // while showing a sculpted back-crown chignon & slender swan neck in side/back views!
+  // Refined Beijing Dance Academy upper-back chignon: sleek poised crown silhouette in front view
+  // (never towering like a beehive!) with sculpted coiled bun & slender swan neck in side/back views!
   const chignonPivot = new THREE.Group();
-  chignonPivot.position.set(0, 1.724, -0.126);
-  chignonPivot.rotation.set(-0.34, 0, 0);
+  chignonPivot.position.set(0, 1.702, -0.132);
+  chignonPivot.rotation.set(-0.42, 0, 0);
   hairGroup.add(chignonPivot);
 
   // 1. Sleek pulled-back crown hair base seamlessly blending into back cranium
-  const baseGeom = new THREE.SphereGeometry(0.058, 28, 20);
-  baseGeom.scale(1.12, 0.92, 0.78);
+  const baseGeom = new THREE.SphereGeometry(0.056, 28, 20);
+  baseGeom.scale(1.12, 0.9, 0.78);
   ownedDisposables.push(baseGeom);
   const baseMesh = new THREE.Mesh(baseGeom, hairMat);
-  baseMesh.position.set(0, -0.024, 0.022);
+  baseMesh.position.set(0, -0.02, 0.024);
   baseMesh.castShadow = true;
   chignonPivot.add(baseMesh);
 
-  // 2. Sculpted grooved main chignon bun core (softly fluted coiled silhouette)
-  const bunGeom = new THREE.SphereGeometry(0.052, 36, 26);
+  // 2. Sculpted smooth coiled chignon bun core
+  const bunGeom = new THREE.SphereGeometry(0.047, 36, 26);
   const bPos = bunGeom.getAttribute('position');
   for (let i = 0; i < bPos.count; i++) {
     let x = bPos.getX(i);
@@ -337,78 +344,79 @@ function buildClassicalHairBun(
     let z = bPos.getZ(i);
     const ang = Math.atan2(y, x);
     const rad = Math.hypot(x, y);
-    const coilRipple = 1 + 0.045 * Math.sin(ang * 5 + z * 45) + 0.025 * Math.cos(ang * 10 - z * 30);
-    x *= 1.15 * coilRipple;
-    y *= 0.98 * coilRipple;
-    z *= 0.8 + 0.06 * Math.cos(rad * 28);
+    const coilRipple = 1 + 0.032 * Math.sin(ang * 5 + z * 42) + 0.018 * Math.cos(ang * 9 - z * 28);
+    x *= 1.16 * coilRipple;
+    y *= 0.94 * coilRipple;
+    z *= 0.78 + 0.05 * Math.cos(rad * 26);
     bPos.setXYZ(i, x, y, z);
   }
   bunGeom.computeVertexNormals();
   ownedDisposables.push(bunGeom);
   const bunMesh = new THREE.Mesh(bunGeom, hairMat);
-  bunMesh.position.set(0, 0.014, -0.012);
+  bunMesh.position.set(0, 0.01, -0.01);
   bunMesh.castShadow = true;
   chignonPivot.add(bunMesh);
 
   // 3. Intertwined braided hair coil encircling the chignon base (古典绕盘发辫)
-  const braidGeom = new THREE.TorusGeometry(0.047, 0.014, 16, 48);
+  const braidGeom = new THREE.TorusGeometry(0.043, 0.0125, 16, 48);
   const brPos = braidGeom.getAttribute('position');
   const brUv = braidGeom.getAttribute('uv');
   for (let i = 0; i < brPos.count; i++) {
     const u = brUv.getX(i) * Math.PI * 2;
     const v = brUv.getY(i) * Math.PI * 2;
-    const twist = 1 + 0.13 * Math.sin(u * 10 + v * 2);
-    const cx = Math.cos(u) * 0.047;
-    const cy = Math.sin(u) * 0.047;
+    const twist = 1 + 0.11 * Math.sin(u * 10 + v * 2);
+    const cx = Math.cos(u) * 0.043;
+    const cy = Math.sin(u) * 0.043;
     const dx = brPos.getX(i) - cx;
     const dy = brPos.getY(i) - cy;
     const dz = brPos.getZ(i);
-    brPos.setXYZ(i, (cx + dx * twist) * 1.1, (cy + dy * twist) * 0.95, dz * twist * 0.92);
+    brPos.setXYZ(i, (cx + dx * twist) * 1.12, (cy + dy * twist) * 0.92, dz * twist * 0.9);
   }
   braidGeom.computeVertexNormals();
   ownedDisposables.push(braidGeom);
   const braidMesh = new THREE.Mesh(braidGeom, hairMat);
-  braidMesh.position.set(0, 0.01, -0.001);
+  braidMesh.position.set(0, 0.008, 0.0);
   braidMesh.castShadow = true;
   chignonPivot.add(braidMesh);
 
-  // 4. Delicate pale celadon-ivory silk hair-tie circling bun root
+  // 4. Delicate jade-celadon silk hair-tie circling bun root
   const tieMat = new THREE.MeshPhysicalMaterial({
-    color: new THREE.Color('#D9E5E3'),
+    color: new THREE.Color('#6F968E'),
     roughness: 0.42,
     sheen: 0.45,
-    sheenColor: new THREE.Color('#FFFFFF'),
+    sheenColor: new THREE.Color('#E8F4F0'),
   });
-  const tieGeom = new THREE.TorusGeometry(0.052, 0.0042, 12, 36);
-  tieGeom.scale(1.1, 0.95, 0.9);
+  const tieGeom = new THREE.TorusGeometry(0.047, 0.0038, 12, 36);
+  tieGeom.scale(1.12, 0.92, 0.9);
   ownedDisposables.push(tieMat, tieGeom);
   const tieMesh = new THREE.Mesh(tieGeom, tieMat);
-  tieMesh.position.set(0, 0.002, 0.009);
+  tieMesh.position.set(0, 0.001, 0.009);
   chignonPivot.add(tieMesh);
 
-  // 5. Museum-grade Celadon-Jade Hairpin (羊脂青白玉发簪) + Champagne Gold Collar + Pearl Finial
+  // 5. Museum-grade Emerald-Celadon Jade & Antique-Gold Hairpin (青玉鎏金珠钗)
+  // High-contrast jade shaft + warm gold filigree collar + nestled pearl finial (clearly connected in BOTH Light & Dark themes!)
   const pinGroup = new THREE.Group();
-  pinGroup.position.set(0, 0.016, -0.012);
-  pinGroup.rotation.set(0.06, 0.12, -1.14); // elegant oblique diagonal piercing chignon (pearl subtly crowning upper-left!)
+  pinGroup.position.set(0, 0.012, -0.01);
+  pinGroup.rotation.set(0.08, 0.1, -1.16);
   chignonPivot.add(pinGroup);
 
   const jadeMat = new THREE.MeshPhysicalMaterial({
-    color: new THREE.Color('#CFE4DB'),
-    roughness: 0.16,
-    metalness: 0.0,
-    clearcoat: 0.78,
+    color: new THREE.Color('#477868'),
+    roughness: 0.18,
+    metalness: 0.04,
+    clearcoat: 0.8,
     clearcoatRoughness: 0.12,
-    envMapIntensity: 0.65,
+    envMapIntensity: 0.7,
   });
   const goldMat = new THREE.MeshPhysicalMaterial({
-    color: new THREE.Color('#DDBB7A'),
+    color: new THREE.Color('#CFA04C'),
     roughness: 0.24,
-    metalness: 0.82,
+    metalness: 0.85,
     envMapIntensity: 0.9,
   });
   const pearlMat = new THREE.MeshPhysicalMaterial({
-    color: new THREE.Color('#FFF9F0'),
-    roughness: 0.14,
+    color: new THREE.Color('#FAF3E8'),
+    roughness: 0.16,
     metalness: 0.04,
     clearcoat: 0.85,
     clearcoatRoughness: 0.08,
@@ -416,15 +424,15 @@ function buildClassicalHairBun(
     sheenColor: new THREE.Color('#FFEFE0'),
   });
   const rubyBeadMat = new THREE.MeshPhysicalMaterial({
-    color: new THREE.Color('#B82438'),
-    roughness: 0.18,
-    clearcoat: 0.8,
+    color: new THREE.Color('#A82034'),
+    roughness: 0.2,
+    clearcoat: 0.78,
   });
 
-  const shaftGeom = new THREE.CylinderGeometry(0.0023, 0.0011, 0.158, 12);
-  const collarGeom = new THREE.TorusGeometry(0.0042, 0.0014, 10, 18);
-  const pearlGeom = new THREE.SphereGeometry(0.0068, 18, 14);
-  const miniBeadGeom = new THREE.SphereGeometry(0.0033, 12, 10);
+  const shaftGeom = new THREE.CylinderGeometry(0.0029, 0.0014, 0.132, 12);
+  const collarGeom = new THREE.TorusGeometry(0.0046, 0.0016, 10, 18);
+  const pearlGeom = new THREE.SphereGeometry(0.0062, 18, 14);
+  const miniBeadGeom = new THREE.SphereGeometry(0.003, 12, 10);
   ownedDisposables.push(
     jadeMat,
     goldMat,
@@ -441,19 +449,19 @@ function buildClassicalHairBun(
 
   const collarMesh = new THREE.Mesh(collarGeom, goldMat);
   collarMesh.rotation.x = Math.PI / 2;
-  collarMesh.position.y = 0.074;
+  collarMesh.position.y = 0.056;
   pinGroup.add(collarMesh);
 
   const pearlMesh = new THREE.Mesh(pearlGeom, pearlMat);
-  pearlMesh.position.y = 0.083;
+  pearlMesh.position.y = 0.064;
   pinGroup.add(pearlMesh);
 
   const accentBead = new THREE.Mesh(miniBeadGeom, rubyBeadMat);
-  accentBead.position.set(0.004, 0.075, 0.003);
+  accentBead.position.set(0.0038, 0.057, 0.0028);
   pinGroup.add(accentBead);
 
   headBone.add(hairGroup);
-  return hairGroup;
+  return { hairGroup, hairMat };
 }
 
 interface SkirtLayerSpec {
@@ -654,7 +662,8 @@ const _qSpine1W = new THREE.Quaternion();
 const _qPelvisCanon = new THREE.Quaternion();
 const _qSpine1Canon = new THREE.Quaternion();
 const _qWaist = new THREE.Quaternion();
-const _qTmp = new THREE.Quaternion();
+const _qWaistYaw = new THREE.Quaternion();
+const _qWaistYawInv = new THREE.Quaternion();
 const _vFwd = new THREE.Vector3();
 const _vLocal = new THREE.Vector3();
 const _vWorldDir = new THREE.Vector3();
@@ -663,11 +672,20 @@ const _vPush = new THREE.Vector3();
 const _vAnchor = new THREE.Vector3();
 const _vTan = new THREE.Vector3();
 const _vSide = new THREE.Vector3();
-const _vCamSide = new THREE.Vector3(1, 0, 0);
+const _vOutRef = new THREE.Vector3();
+const _vViewDir = new THREE.Vector3();
 const _vUp = new THREE.Vector3(0, 1, 0);
+const _pLThighLoc = new THREE.Vector3();
+const _pRThighLoc = new THREE.Vector3();
+const _pLCalfLoc = new THREE.Vector3();
+const _pRCalfLoc = new THREE.Vector3();
+const _pLFootLoc = new THREE.Vector3();
+const _pRFootLoc = new THREE.Vector3();
+const _pPelvisLoc = new THREE.Vector3();
 
 /**
- * Pushes point `p` cleanly outside a tapered bone capsule [a -> b] with radius [rA -> rB].
+ * Pushes point `p` cleanly outside a tapered bone capsule [a -> b] with radius [rA -> rB],
+ * biasing push direction outward away from `waistCenter` so cloth NEVER collapses inward between legs!
  */
 function pushOutTaperedCapsule(
   p: THREE.Vector3,
@@ -675,6 +693,7 @@ function pushOutTaperedCapsule(
   b: THREE.Vector3,
   rA: number,
   rB: number,
+  waistCenter?: THREE.Vector3,
 ): void {
   const abx = b.x - a.x;
   const aby = b.y - a.y;
@@ -688,12 +707,24 @@ function pushOutTaperedCapsule(
   const cx = a.x + abx * t;
   const cy = a.y + aby * t;
   const cz = a.z + abz * t;
-  const dx = p.x - cx;
-  const dy = p.y - cy;
-  const dz = p.z - cz;
+  let dx = p.x - cx;
+  let dy = p.y - cy;
+  let dz = p.z - cz;
   const distSq = dx * dx + dy * dy + dz * dz;
   const r = rA + (rB - rA) * t;
   if (distSq < r * r) {
+    // Prevent inward medial collapse when a thigh swings wide past the cloth
+    if (waistCenter) {
+      const outX = cx - waistCenter.x;
+      const outZ = cz - waistCenter.z;
+      const outLenSq = outX * outX + outZ * outZ;
+      if (outLenSq > 0.0025 && dx * outX + dz * outZ < 0) {
+        const outLen = Math.sqrt(outLenSq);
+        p.x = cx + (outX / outLen) * r;
+        p.z = cz + (outZ / outLen) * r;
+        return;
+      }
+    }
     const dist = Math.sqrt(distSq);
     if (dist > 1e-5) {
       const push = (r - dist) / dist;
@@ -704,6 +735,37 @@ function pushOutTaperedCapsule(
       p.z += r;
     }
   }
+}
+
+/**
+ * Evaluates a tapered bone segment [a -> b] in waist-yaw-local space at vertical offset `relY`
+ * and returns its support projection `cx * sx + cz * cz + rad` along azimuth `(sx, cz)`,
+ * or `-Infinity` if `relY` lies well outside the segment's vertical span.
+ */
+function sampleLegSupportAtY(
+  a: THREE.Vector3,
+  b: THREE.Vector3,
+  rA: number,
+  rB: number,
+  relY: number,
+  sx: number,
+  cz: number,
+): number {
+  const minY = Math.min(a.y, b.y) - 0.09;
+  const maxY = Math.max(a.y, b.y) + 0.07;
+  if (relY < minY || relY > maxY) return -Infinity;
+
+  const dy = b.y - a.y;
+  const t = Math.abs(dy) > 0.02 ? Math.max(0, Math.min(1, (relY - a.y) / dy)) : 0.5;
+  const lx = a.x + (b.x - a.x) * t;
+  const lz = a.z + (b.z - a.z) * t;
+  const rad = rA + (rB - rA) * t;
+
+  // Smooth vertical falloff near ends of segment so skirt drape stays silky and crease-free
+  const topFade = smoothstep(maxY, maxY - 0.07, relY);
+  const botFade = smoothstep(minY, minY + 0.09, relY);
+  const fade = topFade * botFade;
+  return (lx * sx + lz * cz + rad) * fade;
 }
 
 /**
@@ -721,18 +783,21 @@ export function createDancerCostumeRig(rig: Bip01Rig, isDark: boolean): DancerCo
   const worldGroup = new THREE.Group();
   worldGroup.name = 'ClassicalDancerCostumeWorld';
 
-  // 1. Classical Chignon Hair Bun & Jade Hairpin on Bip01_Head
+  // 1. Classical Chignon Hair Bun & Jade-Gold Hairpin on Bip01_Head
   let hairGroup: THREE.Group | null = null;
+  let hairMat: THREE.MeshPhysicalMaterial | null = null;
   if (rig.headBone) {
-    hairGroup = buildClassicalHairBun(
+    const built = buildClassicalHairBun(
       rig.headBone,
       rig.headBindWorldMatrixInv,
       isDark,
       ownedDisposables,
     );
+    hairGroup = built.hairGroup;
+    hairMat = built.hairMat;
   }
 
-  // 2. Sculpted High-Waist Imperial Vermilion Silk Sash Belt (follows live waist every frame)
+  // 2. Sculpted High-Waist Imperial Vermilion Brocade Silk Sash Belt (follows live waist every frame)
   const sashGroup = new THREE.Group();
   sashGroup.name = 'ClassicalWaistSash';
   worldGroup.add(sashGroup);
@@ -743,8 +808,8 @@ export function createDancerCostumeRig(rig: Bip01Rig, isDark: boolean): DancerCo
   const sashMat = new THREE.MeshPhysicalMaterial({
     name: 'ClassicalWaistSashMat',
     ...(sashTex ? { map: sashTex } : {}),
-    color: new THREE.Color('#F6E8E8'),
-    roughness: 0.4,
+    color: new THREE.Color('#F2E2E2'),
+    roughness: 0.42,
     metalness: 0.04,
     sheen: 0.55,
     sheenRoughness: 0.42,
@@ -753,25 +818,25 @@ export function createDancerCostumeRig(rig: Bip01Rig, isDark: boolean): DancerCo
   });
   ownedDisposables.push(sashMat);
 
-  // Build smooth contoured elliptical waist sash band (snug waist pinch, slight lower hip flare)
+  // Build refined slim contoured elliptical waist sash band (snug waist pinch, delicate lower hip taper)
   const sashCols = 44;
   const sashRows = 4;
   const sashPos = new Float32Array((sashCols + 1) * (sashRows + 1) * 3);
   const sashUv = new Float32Array((sashCols + 1) * (sashRows + 1) * 2);
   const sashIdx: number[] = [];
-  const sashH = 0.056;
+  const sashH = 0.044;
   for (let r = 0; r <= sashRows; r++) {
     const v = r / sashRows; // 0 = top, 1 = bottom
     const y = (0.5 - v) * sashH;
-    const contour = 1 + 0.062 * (v - 0.35) + 0.018 * Math.sin(v * Math.PI);
+    const contour = 1 + 0.055 * (v - 0.35) + 0.014 * Math.sin(v * Math.PI);
     for (let c = 0; c <= sashCols; c++) {
       const u = c / sashCols;
       const th = u * Math.PI * 2;
       const sx = Math.sin(th);
       const cz = Math.cos(th);
       // Match Rocketbox natural waist cross-section accurately (wider X, slightly fuller back Z)
-      const rx = 0.136 * contour;
-      const rz = (cz >= 0 ? 0.098 : 0.119) * contour;
+      const rx = 0.135 * contour;
+      const rz = (cz >= 0 ? 0.097 : 0.117) * contour;
       const vi = r * (sashCols + 1) + c;
       sashPos[vi * 3] = sx * rx;
       sashPos[vi * 3 + 1] = y;
@@ -798,28 +863,28 @@ export function createDancerCostumeRig(rig: Bip01Rig, isDark: boolean): DancerCo
   sashMesh.receiveShadow = true;
   sashGroup.add(sashMesh);
 
-  // Neat sculpted flat silk knot accent at front-left waist (angle ~ 36 deg from +Z)
-  const knotGeom = new THREE.SphereGeometry(0.018, 16, 12);
-  knotGeom.scale(1.3, 0.92, 0.62);
+  // Refined sculpted flat silk knot accent at front-left waist flank (cleanly clears thigh motion!)
+  const knotGeom = new THREE.SphereGeometry(0.015, 16, 12);
+  knotGeom.scale(1.25, 0.88, 0.58);
   ownedDisposables.push(knotGeom);
   const knotMesh = new THREE.Mesh(knotGeom, sashMat);
-  knotMesh.position.set(0.082, -0.002, 0.085);
-  knotMesh.rotation.y = 0.62;
+  knotMesh.position.set(0.098, -0.002, 0.072);
+  knotMesh.rotation.y = 0.85;
   sashGroup.add(knotMesh);
 
-  // 3. Dual-Layer Translucent Flowing Practice Gauze Skirt (softly draped undulating vertical chiffon folds!)
-  // Smaller static flare (NO lampshade cone!) + richer organic vertical pleats & wavy lotus-petal hem!
+  // 3. Dual-Layer Flowing Pleated Chiffon Practice Gauze Skirt (飘逸水墨百褶薄纱练功裙)
+  // Gracefully hugs upper hip before cascading into fluid vertical pleats — ZERO jellyfish lampshade cone!
   const innerSkirt = createSkirtLayer(
     {
       name: 'ClassicalGauzeSkirtInner',
       isOuter: false,
       baseLenFront: 0.36,
-      baseLenSide: 0.43,
-      baseLenBack: 0.48,
-      flareMax: 0.105,
-      pleatCount: 10,
-      pleatAmp: 0.016,
-      waistRadiusPad: 0.002,
+      baseLenSide: 0.42,
+      baseLenBack: 0.47,
+      flareMax: 0.088,
+      pleatCount: 12,
+      pleatAmp: 0.014,
+      waistRadiusPad: 0.003,
       renderOrder: 1,
       isDark,
     },
@@ -829,13 +894,13 @@ export function createDancerCostumeRig(rig: Bip01Rig, isDark: boolean): DancerCo
     {
       name: 'ClassicalGauzeSkirtOuter',
       isOuter: true,
-      baseLenFront: 0.46,
-      baseLenSide: 0.57,
-      baseLenBack: 0.67,
-      flareMax: 0.158,
-      pleatCount: 11,
-      pleatAmp: 0.028,
-      waistRadiusPad: 0.007,
+      baseLenFront: 0.49,
+      baseLenSide: 0.59,
+      baseLenBack: 0.68,
+      flareMax: 0.138,
+      pleatCount: 14,
+      pleatAmp: 0.022,
+      waistRadiusPad: 0.008,
       renderOrder: 2,
       isDark,
     },
@@ -844,20 +909,20 @@ export function createDancerCostumeRig(rig: Bip01Rig, isDark: boolean): DancerCo
   worldGroup.add(innerSkirt.mesh);
   worldGroup.add(outerSkirt.mesh);
 
-  // 4. Two Graceful Ribbon-Wide Verlet-Simulated Trailing Vermilion Silk Waist Streamers
+  // 4. Two Graceful Slender Verlet-Simulated Trailing Vermilion Silk Waist Streamers (draping along left flank)
   const streamerA = createWaistStreamer(
     'WaistStreamerA',
-    0.48,
-    0.021,
-    new THREE.Vector3(0.082, -0.014, 0.088),
+    0.46,
+    0.015,
+    new THREE.Vector3(0.104, -0.012, 0.072),
     sashTex,
     ownedDisposables,
   );
   const streamerB = createWaistStreamer(
     'WaistStreamerB',
-    0.58,
-    0.017,
-    new THREE.Vector3(0.098, -0.016, 0.078),
+    0.55,
+    0.012,
+    new THREE.Vector3(0.118, -0.014, 0.056),
     sashTex,
     ownedDisposables,
   );
@@ -888,12 +953,19 @@ export function createDancerCostumeRig(rig: Bip01Rig, isDark: boolean): DancerCo
     const work = layer.workCoords;
     const smooth = layer.smoothCoords;
 
-    // 1. Evaluate desired draped skirt surface with natural pleats, inertial lag, spin flare & soft breeze
+    // Determine which legs are in a grounded/plié/lunge posture vs high-kicked above hip level
+    // (High kicks like jx-datitui pass cleanly through the wrap skirt; wide plié knees like jx-dun drape under it!)
+    const includeL = hasLegs && _pLCalfLoc.y < -0.14 * scale;
+    const includeR = hasLegs && _pRCalfLoc.y < -0.14 * scale;
+    const envPad = (layer.waistRadiusPad + 0.018) * scale;
+
+    // 1. Evaluate draped pleated silk chiffon surface with live convex leg-envelope expansion
     for (let r = 0; r <= rings; r++) {
       const frac = r / rings;
-      const flareEase = Math.pow(frac, 1.16);
-      const pleatEase = Math.pow(frac, 1.28);
-      const gravBlend = smoothstep(0.06, 0.68, frac);
+      // Sleek waist-hugging cascade (hugs upper hips gracefully, flares softly toward lower hem — NO jellyfish cone!)
+      const flareEase = Math.pow(frac, 1.52);
+      const pleatEase = Math.pow(frac, 1.18);
+      const gravBlend = smoothstep(0.08, 0.65, frac);
       const swayEase = Math.pow(frac, 1.48);
 
       for (let c = 0; c < cols; c++) {
@@ -901,12 +973,12 @@ export function createDancerCostumeRig(rig: Bip01Rig, isDark: boolean): DancerCo
         const sx = Math.sin(theta);
         const cz = Math.cos(theta); // +1 = front (+Z), -1 = back (-Z)
 
-        // Classical Chinese dance asymmetrical wrap-petal hem with organic soft scallop wave (never a rigid ruler line!)
-        const frontSlit = Math.pow(Math.max(0, Math.cos(theta - 0.36)), 2.0);
+        // Classical Chinese dance asymmetrical wrap-petal hem with organic soft scallop wave
+        const frontSlit = Math.pow(Math.max(0, Math.cos(theta - 0.36)), 2.2);
         const backSweep = Math.pow(Math.max(0, -cz), 1.45);
         const petalWave =
-          (0.028 * Math.sin(theta * 5 + 0.6) + 0.014 * Math.cos(theta * 9 - 0.3)) *
-          Math.pow(frac, 1.4);
+          (0.022 * Math.sin(theta * 5 + 0.6) + 0.011 * Math.cos(theta * 9 - 0.3)) *
+          Math.pow(frac, 1.35);
         const lenSide = layer.baseLenSide;
         const localLen =
           (lenSide +
@@ -915,40 +987,77 @@ export function createDancerCostumeRig(rig: Bip01Rig, isDark: boolean): DancerCo
             petalWave) *
           scale;
 
-        // Waist elliptical contour (sits flush right under the silk waist sash)
-        const rxWaist = (0.132 + layer.waistRadiusPad) * scale;
-        const rzWaist = ((cz >= 0 ? 0.095 : 0.117) + layer.waistRadiusPad) * scale;
+        // Waist elliptical contour (sits flush right under the slim silk waist sash)
+        const rxWaist = (0.131 + layer.waistRadiusPad) * scale;
+        const rzWaist = ((cz >= 0 ? 0.095 : 0.116) + layer.waistRadiusPad) * scale;
 
-        // Soft flowing organza vertical drape folds + gentle living breeze ripple
+        // Fluid vertical silk chiffon pleats + gentle living studio breeze ripple
         const breeze =
-          Math.sin(elapsedSec * 2.15 - theta * 2.0 - frac * 3.4) * 0.011 * pleatEase +
-          Math.cos(elapsedSec * 1.45 + theta * 3.0 - frac * 2.2) * 0.006 * pleatEase;
+          Math.sin(elapsedSec * 2.05 - theta * 2.0 - frac * 3.2) * 0.009 * pleatEase +
+          Math.cos(elapsedSec * 1.4 + theta * 3.0 - frac * 2.1) * 0.005 * pleatEase;
         const pleat =
-          (Math.sin(theta * layer.pleatCount + 0.4) * layer.pleatAmp +
-            Math.sin(theta * (layer.pleatCount + 4) - 0.9) * layer.pleatAmp * 0.45) *
+          (Math.sin(theta * layer.pleatCount + 0.35) * layer.pleatAmp +
+            Math.sin(theta * (layer.pleatCount + 5) - 0.8) * layer.pleatAmp * 0.38) *
           pleatEase *
           scale;
 
-        // S-curve tulip silhouette: gently hugs hips near top, then softens vertically downward (NO rigid cone!)
-        const softBell = Math.sin(frac * Math.PI * 0.62) * 0.85 + frac * 0.15;
-        const radFlare = (layer.flareMax + spinFlare) * softBell * scale + pleat + breeze * scale;
-        const rx = rxWaist + radFlare;
-        const rz = rzWaist + radFlare;
+        // Natural un-collided skirt radius at this ring
+        const naturalFlare = (layer.flareMax + spinFlare) * flareEase * scale;
+        const rxNat = rxWaist + naturalFlare;
+        const rzNat = rzWaist + naturalFlare;
+        const baseRadDir = Math.hypot(sx * rxNat, cz * rzNat);
 
-        // Waist-frame position
-        const drop = frac * localLen;
-        _vLocal.set(sx * rx, -0.016 * scale - drop, cz * rz);
+        let drop = frac * localLen;
+        let extraRad = 0;
+
+        // Convex leg-envelope support function: smoothly expands skirt OVER wide plié thighs/knees (jx-dun@t=4!)
+        // Mathematically impossible to collapse cloth inward between the legs!
+        if (r >= 1 && hasLegs) {
+          const relY = -0.015 * scale - drop;
+          let maxSupport = baseRadDir;
+
+          // Pelvis core support
+          const pelSup =
+            (_pPelvisLoc.x * sx + _pPelvisLoc.z * cz + 0.145 * scale + envPad) *
+            smoothstep(-0.38 * scale, -0.14 * scale, relY);
+          if (pelSup > maxSupport) maxSupport = pelSup;
+
+          if (includeL) {
+            const sLT = sampleLegSupportAtY(_pLThighLoc, _pLCalfLoc, 0.104 * scale + envPad, 0.088 * scale + envPad, relY, sx, cz);
+            if (sLT > maxSupport) maxSupport = sLT;
+            const sLC = sampleLegSupportAtY(_pLCalfLoc, _pLFootLoc, 0.082 * scale + envPad, 0.056 * scale + envPad, relY, sx, cz);
+            if (sLC > maxSupport) maxSupport = sLC;
+          }
+          if (includeR) {
+            const sRT = sampleLegSupportAtY(_pRThighLoc, _pRCalfLoc, 0.104 * scale + envPad, 0.088 * scale + envPad, relY, sx, cz);
+            if (sRT > maxSupport) maxSupport = sRT;
+            const sRC = sampleLegSupportAtY(_pRCalfLoc, _pRFootLoc, 0.082 * scale + envPad, 0.056 * scale + envPad, relY, sx, cz);
+            if (sRC > maxSupport) maxSupport = sRC;
+          }
+
+          if (maxSupport > baseRadDir) {
+            extraRad = (maxSupport - baseRadDir) * smoothstep(0.0, 0.14, frac);
+            // Natural silk fabric-length conservation: spreading radially over wide knees gently lifts vertical drape!
+            const lift = Math.min(drop * 0.44, extraRad * 0.46);
+            drop = Math.max(0.01, drop - lift);
+          }
+        }
+
+        const totalAdd = extraRad + pleat + breeze * scale;
+        const rx = rxNat + totalAdd;
+        const rz = rzNat + totalAdd;
+
+        // Waist-frame position (for upper hip attachment)
+        _vLocal.set(sx * rx, -0.015 * scale - drop, cz * rz);
         _vWorldDir.copy(_vLocal).applyQuaternion(waistQuat);
-
-        // Gravity-draped world position (blend waist ring smoothly toward world-vertical gravity drape)
         const wxWaist = waistPos.x + _vWorldDir.x;
         const wyWaist = waistPos.y + _vWorldDir.y;
         const wzWaist = waistPos.z + _vWorldDir.z;
 
-        // Rotate horizontal offset only by waist yaw for gravity drape so bending forward lets skirt hang organically
-        _vLocal.set(sx * rx, 0, cz * rz).applyQuaternion(waistQuat);
+        // Gravity-draped world position (pure yaw-oriented horizontal offset so bending forward drapes naturally)
+        _vLocal.set(sx * rx, 0, cz * rz).applyQuaternion(_qWaistYaw);
         const gx = waistPos.x + _vLocal.x;
-        const gy = waistPos.y - 0.016 * scale - drop;
+        const gy = waistPos.y - 0.015 * scale - drop;
         const gz = waistPos.z + _vLocal.z;
 
         _vVert.set(
@@ -957,53 +1066,17 @@ export function createDancerCostumeRig(rig: Bip01Rig, isDark: boolean): DancerCo
           wzWaist + (gz - wzWaist) * gravBlend + swayVec.z * swayEase,
         );
 
-        // Push outside pelvis + thighs + knees + calves so skirt drapes cleanly OVER knees even in deep jx-dun plié!
+        // Secondary outward-only capsule clearance for dynamic kicks & extreme leg angles
         if (r >= 1 && hasLegs) {
-          const pad = (layer.waistRadiusPad + 0.016) * scale;
-          const preX = _vVert.x;
-          const preZ = _vVert.z;
-          // Hip/pelvis core capsule
-          pushOutTaperedCapsule(
-            _vVert,
-            _pSpine,
-            _pPelvis,
-            0.128 * scale + pad,
-            0.152 * scale + pad,
-          );
-          // Left & right thigh capsules (generous knee clearance prevents side knee pokethrough in jx-dun!)
-          pushOutTaperedCapsule(
-            _vVert,
-            _pLThigh,
-            _pLCalf,
-            0.106 * scale + pad,
-            0.088 * scale + pad,
-          );
-          pushOutTaperedCapsule(
-            _vVert,
-            _pRThigh,
-            _pRCalf,
-            0.106 * scale + pad,
-            0.088 * scale + pad,
-          );
-          // Left & right calf capsules
-          pushOutTaperedCapsule(
-            _vVert,
-            _pLCalf,
-            _pLFoot,
-            0.08 * scale + pad,
-            0.054 * scale + pad,
-          );
-          pushOutTaperedCapsule(
-            _vVert,
-            _pRCalf,
-            _pRFoot,
-            0.08 * scale + pad,
-            0.054 * scale + pad,
-          );
-          // Natural fabric-length conservation: when wide knees push chiffon outward, hem lifts softly up over knees!
-          const radialPush = Math.hypot(_vVert.x - preX, _vVert.z - preZ);
-          if (radialPush > 0.005) {
-            _vVert.y += Math.min(0.11 * scale, radialPush * 0.42);
+          const pad = (layer.waistRadiusPad + 0.014) * scale;
+          pushOutTaperedCapsule(_vVert, _pSpine, _pPelvis, 0.126 * scale + pad, 0.148 * scale + pad, waistPos);
+          if (includeL) {
+            pushOutTaperedCapsule(_vVert, _pLThigh, _pLCalf, 0.102 * scale + pad, 0.086 * scale + pad, waistPos);
+            pushOutTaperedCapsule(_vVert, _pLCalf, _pLFoot, 0.078 * scale + pad, 0.054 * scale + pad, waistPos);
+          }
+          if (includeR) {
+            pushOutTaperedCapsule(_vVert, _pRThigh, _pRCalf, 0.102 * scale + pad, 0.086 * scale + pad, waistPos);
+            pushOutTaperedCapsule(_vVert, _pRCalf, _pRFoot, 0.078 * scale + pad, 0.054 * scale + pad, waistPos);
           }
         }
 
@@ -1019,7 +1092,7 @@ export function createDancerCostumeRig(rig: Bip01Rig, isDark: boolean): DancerCo
       }
     }
 
-    // 2. Two-pass tangential smoothing along rings so leg-collision push-out drapes like fluid silk chiffon
+    // 2. Two-pass tangential smoothing along rings so envelope & leg clearance drape like fluid pleated chiffon
     for (let pass = 0; pass < 2; pass++) {
       for (let r = 1; r <= rings; r++) {
         const rowOff = r * cols;
@@ -1030,17 +1103,21 @@ export function createDancerCostumeRig(rig: Bip01Rig, isDark: boolean): DancerCo
           const i1 = (rowOff + c) * 3;
           const i2 = (rowOff + cNext) * 3;
 
-          const sx = work[i0] * 0.22 + work[i1] * 0.56 + work[i2] * 0.22;
-          const sy = work[i0 + 1] * 0.22 + work[i1 + 1] * 0.56 + work[i2 + 1] * 0.22;
-          const sz = work[i0 + 2] * 0.22 + work[i1 + 2] * 0.56 + work[i2 + 2] * 0.22;
+          const sx = work[i0] * 0.2 + work[i1] * 0.6 + work[i2] * 0.2;
+          const sy = work[i0 + 1] * 0.2 + work[i1 + 1] * 0.6 + work[i2 + 1] * 0.2;
+          const sz = work[i0 + 2] * 0.2 + work[i1 + 2] * 0.6 + work[i2 + 2] * 0.2;
 
           _vPush.set(sx, sy, sz);
           if (hasLegs && pass === 1) {
             const pad = (layer.waistRadiusPad + 0.012) * scale;
-            pushOutTaperedCapsule(_vPush, _pLThigh, _pLCalf, 0.104 * scale + pad, 0.084 * scale + pad);
-            pushOutTaperedCapsule(_vPush, _pRThigh, _pRCalf, 0.104 * scale + pad, 0.084 * scale + pad);
-            pushOutTaperedCapsule(_vPush, _pLCalf, _pLFoot, 0.078 * scale + pad, 0.052 * scale + pad);
-            pushOutTaperedCapsule(_vPush, _pRCalf, _pRFoot, 0.078 * scale + pad, 0.052 * scale + pad);
+            if (includeL) {
+              pushOutTaperedCapsule(_vPush, _pLThigh, _pLCalf, 0.102 * scale + pad, 0.084 * scale + pad, waistPos);
+              pushOutTaperedCapsule(_vPush, _pLCalf, _pLFoot, 0.076 * scale + pad, 0.052 * scale + pad, waistPos);
+            }
+            if (includeR) {
+              pushOutTaperedCapsule(_vPush, _pRThigh, _pRCalf, 0.102 * scale + pad, 0.084 * scale + pad, waistPos);
+              pushOutTaperedCapsule(_vPush, _pRCalf, _pRFoot, 0.076 * scale + pad, 0.052 * scale + pad, waistPos);
+            }
           }
           if (_vPush.y < 0.028) _vPush.y = 0.028;
 
@@ -1081,19 +1158,56 @@ export function createDancerCostumeRig(rig: Bip01Rig, isDark: boolean): DancerCo
     phaseOffset: number,
     hasLegs: boolean,
     snap: boolean,
+    cameraWorldPos?: THREE.Vector3,
   ) => {
     _vAnchor.copy(st.anchorOffsetLocal).multiplyScalar(scale).applyQuaternion(waistQuat).add(waistPos);
+    // Outward flank direction in world space so snapped & animated streamers always drape cleanly OUTSIDE the skirt/thighs!
+    _vOutRef.set(st.anchorOffsetLocal.x, 0, st.anchorOffsetLocal.z).applyQuaternion(_qWaistYaw);
+    if (_vOutRef.lengthSq() > 1e-5) _vOutRef.normalize();
+    else _vOutRef.set(0.8, 0, 0.6).normalize();
+
     const pts = st.points;
     const prev = st.prevPoints;
     const rest = st.restLen * scale;
 
+    const enforceStreamerCollision = (b: THREE.Vector3) => {
+      if (hasLegs) {
+        const pad = 0.032 * scale;
+        pushOutTaperedCapsule(b, _pSpine, _pPelvis, 0.135 * scale + pad, 0.16 * scale + pad, waistPos);
+        pushOutTaperedCapsule(b, _pLThigh, _pLCalf, 0.116 * scale + pad, 0.092 * scale + pad, waistPos);
+        pushOutTaperedCapsule(b, _pRThigh, _pRCalf, 0.116 * scale + pad, 0.092 * scale + pad, waistPos);
+        pushOutTaperedCapsule(b, _pLCalf, _pLFoot, 0.082 * scale + pad, 0.056 * scale + pad, waistPos);
+        pushOutTaperedCapsule(b, _pRCalf, _pRFoot, 0.082 * scale + pad, 0.056 * scale + pad, waistPos);
+      }
+      if (b.y < 0.032) b.y = 0.032;
+    };
+
     if (snap || _vAnchor.distanceToSquared(pts[0]) > 0.14) {
-      for (let i = 0; i < STREAMER_SEGS; i++) {
-        const y = Math.max(0.03, _vAnchor.y - i * rest * 0.96);
-        const outX = _vAnchor.x + i * rest * 0.14;
-        const outZ = _vAnchor.z + i * rest * 0.22;
-        pts[i].set(outX, y, outZ);
-        prev[i].set(outX, y, outZ);
+      pts[0].copy(_vAnchor);
+      prev[0].copy(_vAnchor);
+      for (let i = 1; i < STREAMER_SEGS; i++) {
+        const frac = i / (STREAMER_SEGS - 1);
+        const flare = (0.04 + 0.12 * frac) * scale;
+        const y = Math.max(0.032, _vAnchor.y - i * rest * 0.94);
+        pts[i].set(
+          _vAnchor.x + _vOutRef.x * flare,
+          y,
+          _vAnchor.z + _vOutRef.z * flare,
+        );
+        enforceStreamerCollision(pts[i]);
+        // Maintain segment length cleanly after collision push-out
+        const a = pts[i - 1];
+        const b = pts[i];
+        const dx = b.x - a.x;
+        const dy = b.y - a.y;
+        const dz = b.z - a.z;
+        const d = Math.hypot(dx, dy, dz);
+        if (d > 1e-5) {
+          const s = rest / d;
+          b.set(a.x + dx * s, a.y + dy * s, a.z + dz * s);
+          enforceStreamerCollision(b);
+        }
+        prev[i].copy(pts[i]);
       }
     } else {
       const safeDt = Math.min(Math.max(dt, 1 / 240), 0.04);
@@ -1111,8 +1225,8 @@ export function createDancerCostumeRig(rig: Bip01Rig, isDark: boolean): DancerCo
         const vz = (cur.z - prv.z) * damp;
         prv.copy(cur);
 
-        const breezeX = Math.sin(elapsedSec * 2.4 + phaseOffset - i * 0.42) * 0.36 * frac;
-        const breezeZ = Math.cos(elapsedSec * 1.9 + phaseOffset - i * 0.35) * 0.28 * frac + 0.16 * frac;
+        const breezeX = Math.sin(elapsedSec * 2.3 + phaseOffset - i * 0.4) * 0.28 * frac + _vOutRef.x * 0.28 * frac;
+        const breezeZ = Math.cos(elapsedSec * 1.85 + phaseOffset - i * 0.34) * 0.22 * frac + _vOutRef.z * 0.28 * frac;
         cur.x += vx + breezeX * dtSq;
         cur.y += vy - 2.6 * dtSq;
         cur.z += vz + breezeZ * dtSq;
@@ -1131,14 +1245,9 @@ export function createDancerCostumeRig(rig: Bip01Rig, isDark: boolean): DancerCo
             const s = rest / d;
             b.set(a.x + dx * s, a.y + dy * s, a.z + dz * s);
           } else {
-            b.set(a.x, a.y - rest, a.z + 0.004);
+            b.set(a.x + _vOutRef.x * 0.005, a.y - rest, a.z + _vOutRef.z * 0.005);
           }
-          if (hasLegs) {
-            const pad = 0.026 * scale;
-            pushOutTaperedCapsule(b, _pLThigh, _pLCalf, 0.112 * scale + pad, 0.08 * scale + pad);
-            pushOutTaperedCapsule(b, _pRThigh, _pRCalf, 0.112 * scale + pad, 0.08 * scale + pad);
-          }
-          if (b.y < 0.03) b.y = 0.03;
+          enforceStreamerCollision(b);
         }
       }
     }
@@ -1146,18 +1255,29 @@ export function createDancerCostumeRig(rig: Bip01Rig, isDark: boolean): DancerCo
     const posAttr = st.geometry.getAttribute('position') as THREE.BufferAttribute;
     const arr = posAttr.array as Float32Array;
     for (let i = 0; i < STREAMER_SEGS; i++) {
+      const p = pts[i];
       const p0 = pts[Math.max(0, i - 1)];
       const p1 = pts[Math.min(STREAMER_SEGS - 1, i + 1)];
       _vTan.subVectors(p1, p0);
       if (_vTan.lengthSq() < 1e-6) _vTan.set(0, -1, 0);
       else _vTan.normalize();
-      _vSide.crossVectors(_vTan, _vCamSide);
+
+      // Orient silk streamer gracefully facing camera blended with outward flank normal (NEVER edge-on razor or stiff board!)
+      if (cameraWorldPos) {
+        _vViewDir.subVectors(cameraWorldPos, p);
+        if (_vViewDir.lengthSq() > 1e-4) _vViewDir.normalize();
+        else _vViewDir.copy(_vOutRef);
+        _vViewDir.lerp(_vOutRef, 0.35).normalize();
+      } else {
+        _vViewDir.copy(_vOutRef);
+      }
+
+      _vSide.crossVectors(_vTan, _vViewDir);
       if (_vSide.lengthSq() < 1e-4) _vSide.crossVectors(_vTan, _vUp);
       _vSide.normalize();
-      // Gently orient streamer ribbon face outward relative to waist
+
       const frac = i / (STREAMER_SEGS - 1);
-      const hw = st.halfWidth * scale * (0.76 + 0.32 * Math.sin(frac * Math.PI * 0.85)) * (1 - frac * 0.25);
-      const p = pts[i];
+      const hw = st.halfWidth * scale * (0.78 + 0.24 * Math.sin(frac * Math.PI * 0.85)) * (1 - frac * 0.22);
       const bi = i * 6;
       arr[bi] = p.x - _vSide.x * hw;
       arr[bi + 1] = p.y - _vSide.y * hw;
@@ -1171,7 +1291,7 @@ export function createDancerCostumeRig(rig: Bip01Rig, isDark: boolean): DancerCo
     st.geometry.computeBoundingSphere();
   };
 
-  const update = (curRig: Bip01Rig, dt: number, elapsedSec: number) => {
+  const update = (curRig: Bip01Rig, dt: number, elapsedSec: number, cameraWorldPos?: THREE.Vector3) => {
     const bPelvis = curRig.bones.Bip01_Pelvis;
     const bSpine = curRig.bones.Bip01_Spine;
     const bSpine1 = curRig.bones.Bip01_Spine1;
@@ -1191,9 +1311,11 @@ export function createDancerCostumeRig(rig: Bip01Rig, isDark: boolean): DancerCo
     _qSpine1Canon.copy(_qSpine1W).multiply(qSpine1BindInv);
     _qWaist.copy(_qPelvisCanon).slerp(_qSpine1Canon, 0.36);
 
-    // Measure live waist yaw for rotational spin-flare physics
+    // Measure live waist yaw for gravity-draped horizontal frame & spin-flare physics
     _vFwd.set(0, 0, 1).applyQuaternion(_qWaist);
     const curYaw = Math.atan2(_vFwd.x, _vFwd.z);
+    _qWaistYaw.setFromAxisAngle(_vUp, curYaw);
+    _qWaistYawInv.copy(_qWaistYaw).invert();
 
     const safeDt = Math.min(Math.max(dt, 0), 0.05);
     const jumped = !initialized || _pWaist.distanceToSquared(prevWaistPos) > 0.07;
@@ -1226,7 +1348,7 @@ export function createDancerCostumeRig(rig: Bip01Rig, isDark: boolean): DancerCo
       swayVec.y += (targetSwayY - swayVec.y) * swayAlpha;
       swayVec.z += (targetSwayZ - swayVec.z) * swayAlpha;
 
-      const targetSpin = Math.min(0.14, yawSpeed * 0.028);
+      const targetSpin = Math.min(0.16, yawSpeed * 0.032);
       spinFlare += (targetSpin - spinFlare) * (1 - Math.exp(-5.5 * safeDt));
     }
 
@@ -1237,7 +1359,7 @@ export function createDancerCostumeRig(rig: Bip01Rig, isDark: boolean): DancerCo
     sashGroup.quaternion.copy(_qWaist);
     sashGroup.scale.setScalar(scale);
 
-    // Gather live leg bone world positions for cloth collision push-out
+    // Gather live leg bone world positions + yaw-local offsets for convex leg-envelope skirt draping
     const bLThigh = curRig.bones.Bip01_L_Thigh;
     const bRThigh = curRig.bones.Bip01_R_Thigh;
     const bLCalf = curRig.bones.Bip01_L_Calf;
@@ -1252,12 +1374,20 @@ export function createDancerCostumeRig(rig: Bip01Rig, isDark: boolean): DancerCo
       bRCalf!.getWorldPosition(_pRCalf);
       bLFoot!.getWorldPosition(_pLFoot);
       bRFoot!.getWorldPosition(_pRFoot);
+
+      _pPelvisLoc.copy(_pPelvis).sub(_pWaist).applyQuaternion(_qWaistYawInv);
+      _pLThighLoc.copy(_pLThigh).sub(_pWaist).applyQuaternion(_qWaistYawInv);
+      _pRThighLoc.copy(_pRThigh).sub(_pWaist).applyQuaternion(_qWaistYawInv);
+      _pLCalfLoc.copy(_pLCalf).sub(_pWaist).applyQuaternion(_qWaistYawInv);
+      _pRCalfLoc.copy(_pRCalf).sub(_pWaist).applyQuaternion(_qWaistYawInv);
+      _pLFootLoc.copy(_pLFoot).sub(_pWaist).applyQuaternion(_qWaistYawInv);
+      _pRFootLoc.copy(_pRFoot).sub(_pWaist).applyQuaternion(_qWaistYawInv);
     }
 
     updateSkirtLayer(innerSkirt, _pWaist, _qWaist, scale, elapsedSec, hasLegs);
     updateSkirtLayer(outerSkirt, _pWaist, _qWaist, scale, elapsedSec, hasLegs);
-    updateStreamer(streamerA, _pWaist, _qWaist, scale, safeDt, elapsedSec, 0.0, hasLegs, jumped);
-    updateStreamer(streamerB, _pWaist, _qWaist, scale, safeDt, elapsedSec, 1.4, hasLegs, jumped);
+    updateStreamer(streamerA, _pWaist, _qWaist, scale, safeDt, elapsedSec, 0.0, hasLegs, jumped, cameraWorldPos);
+    updateStreamer(streamerB, _pWaist, _qWaist, scale, safeDt, elapsedSec, 1.4, hasLegs, jumped, cameraWorldPos);
   };
 
   const setTheme = (dark: boolean) => {
@@ -1271,6 +1401,12 @@ export function createDancerCostumeRig(rig: Bip01Rig, isDark: boolean): DancerCo
 
     sashMat.envMapIntensity = dark ? 0.5 : 0.38;
     sashMat.needsUpdate = true;
+
+    if (hairMat) {
+      hairMat.color.set(dark ? '#F0EAE4' : '#E2DCD6');
+      hairMat.envMapIntensity = dark ? 0.45 : 0.35;
+      hairMat.needsUpdate = true;
+    }
   };
 
   const dispose = () => {
@@ -1281,9 +1417,6 @@ export function createDancerCostumeRig(rig: Bip01Rig, isDark: boolean): DancerCo
       d.dispose();
     }
   };
-
-  // Suppress unused scratch warning
-  void _qTmp;
 
   return {
     worldGroup,
