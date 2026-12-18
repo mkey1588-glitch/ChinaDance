@@ -253,7 +253,9 @@ export function SearchPage(): ReactElement {
             className="pointer-events-none absolute top-1/2 left-4 h-5 w-5 -translate-y-1/2 text-ink-faint"
           />
           <input
-            type="search"
+            type="text"
+            inputMode="search"
+            role="searchbox"
             value={query}
             onChange={(e) => handleQueryChange(e.target.value)}
             placeholder="输入关键词，如：提沉、兰花掌、东北秧歌、热身、三道弯…"

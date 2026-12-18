@@ -191,7 +191,9 @@ export function GlossaryPage(): ReactElement {
             className="pointer-events-none absolute top-1/2 left-3.5 h-4.5 w-4.5 -translate-y-1/2 text-ink-faint"
           />
           <input
-            type="search"
+            type="text"
+            inputMode="search"
+            role="searchbox"
             value={query}
             onChange={(e) => {
               setQuery(e.target.value);
@@ -199,7 +201,7 @@ export function GlossaryPage(): ReactElement {
             }}
             placeholder="输入术语、拼音或释义关键词（如：提沉、tichen、三道弯、古格里）…"
             aria-label="搜索专业术语"
-            className="min-h-12 w-full rounded-xl border border-border bg-paper pr-11 pl-10 text-sm text-ink placeholder:text-ink-faint transition-colors focus:border-vermilion/60 focus:outline-none"
+            className="min-h-12 w-full rounded-xl border border-border bg-paper pr-12 pl-10 text-sm text-ink placeholder:text-ink-faint transition-colors focus:border-vermilion/60 focus:outline-none"
           />
           {query && (
             <button
@@ -363,7 +365,11 @@ export function GlossaryPage(): ReactElement {
                   const sysMeta = DANCE_SYSTEM_META[entry.system];
                   const isHighlighted = highlightedTerm === entry.term;
                   const motionLinks = entry.relatedMotionIds ?? [];
-                  const lessonLinks = entry.relatedLessonIds ?? [];
+                  const resolvedLessonLinks = (entry.relatedLessonIds ?? [])
+                    .map((lId) => ({ id: lId, resolved: getLesson(lId) }))
+                    .filter((item): item is { id: string; resolved: NonNullable<ReturnType<typeof getLesson>> } =>
+                      Boolean(item.resolved),
+                    );
 
                   return (
                     <Card
@@ -401,7 +407,7 @@ export function GlossaryPage(): ReactElement {
                         </p>
                       </div>
 
-                      {(motionLinks.length > 0 || lessonLinks.length > 0) && (
+                      {(motionLinks.length > 0 || resolvedLessonLinks.length > 0) && (
                         <div className="mt-3.5 flex flex-wrap items-center gap-1.5 border-t border-border/70 pt-3">
                           {motionLinks.map((mId) => {
                             const motion = getMotion(mId);
@@ -417,22 +423,18 @@ export function GlossaryPage(): ReactElement {
                             );
                           })}
 
-                          {lessonLinks.map((lId) => {
-                            const resolved = getLesson(lId);
-                            if (!resolved) return null;
-                            return (
-                              <Link
-                                key={lId}
-                                to={`/learn/${encodeURIComponent(resolved.course.id)}/${encodeURIComponent(resolved.lesson.id)}`}
-                                className="inline-flex min-h-11 items-center gap-1 rounded-lg border border-indigo/25 bg-indigo-soft/45 px-3 text-xs font-medium text-indigo transition-colors hover:bg-indigo hover:text-white"
-                              >
-                                <BookOpen className="h-3.5 w-3.5" />
-                                <span className="max-w-[180px] truncate">
-                                  课时：{resolved.lesson.title}
-                                </span>
-                              </Link>
-                            );
-                          })}
+                          {resolvedLessonLinks.map(({ id: lId, resolved }) => (
+                            <Link
+                              key={lId}
+                              to={`/learn/${encodeURIComponent(resolved.course.id)}/${encodeURIComponent(resolved.lesson.id)}`}
+                              className="inline-flex min-h-11 items-center gap-1 rounded-lg border border-indigo/25 bg-indigo-soft/45 px-3 text-xs font-medium text-indigo transition-colors hover:bg-indigo hover:text-white"
+                            >
+                              <BookOpen className="h-3.5 w-3.5" />
+                              <span className="max-w-[180px] truncate">
+                                课时：{resolved.lesson.title}
+                              </span>
+                            </Link>
+                          ))}
                         </div>
                       )}
                     </Card>

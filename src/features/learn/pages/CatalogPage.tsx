@@ -198,7 +198,9 @@ export function LearnCatalogPage(): ReactElement {
               className="pointer-events-none absolute top-1/2 left-3.5 h-4.5 w-4.5 -translate-y-1/2 text-ink-faint"
             />
             <input
-              type="search"
+              type="text"
+              inputMode="search"
+              role="searchbox"
               value={quickQuery}
               onChange={(e) => setQuickQuery(e.target.value)}
               placeholder="搜索课程、动作或专业术语（如：提沉、兰花掌、东北秧歌、热身）…"
@@ -211,77 +213,6 @@ export function LearnCatalogPage(): ReactElement {
           </Button>
         </form>
       </section>
-
-      {/* Curated Learning Paths Strip (when populated) */}
-      {learningPaths.length > 0 && (
-        <section aria-label="推荐学习路径" className="space-y-3">
-          <SectionHeader
-            eyebrow="LEARNING PATHS"
-            title="推荐进阶路线"
-            subtitle="按目标与基础串联课时，循序渐进养成习舞习惯"
-          />
-          <div className="flex gap-3.5 overflow-x-auto pb-2 no-scrollbar">
-            {learningPaths.map((path) => {
-              const totalSteps = path.steps.length;
-              const doneSteps = path.steps.filter((s) => completedSet.has(s.lessonId)).length;
-              const nextStep =
-                path.steps.find((s) => !completedSet.has(s.lessonId)) ?? path.steps[0];
-              const nextResolved = nextStep ? getLesson(nextStep.lessonId) : undefined;
-              const pct = totalSteps > 0 ? Math.round((doneSteps / totalSteps) * 100) : 0;
-
-              return (
-                <Card
-                  key={path.id}
-                  variant="interactive"
-                  padding="md"
-                  className="flex w-[280px] sm:w-[310px] shrink-0 flex-col justify-between"
-                >
-                  <div>
-                    <div className="flex items-center justify-between gap-2">
-                      <Badge variant="indigo">
-                        <Compass className="h-3 w-3" />
-                        <span>{path.weeks} 周路线</span>
-                      </Badge>
-                      <span className="text-xs text-ink-faint">
-                        {doneSteps}/{totalSteps} 课
-                      </span>
-                    </div>
-                    <h3 className="mt-2.5 font-serif text-base font-semibold text-ink">
-                      {path.title}
-                    </h3>
-                    <p className="mt-1 text-xs leading-relaxed text-ink-muted line-clamp-2">
-                      {path.description}
-                    </p>
-                  </div>
-
-                  <div className="mt-4 space-y-2.5">
-                    <div className="h-1.5 w-full overflow-hidden rounded-full bg-paper-subtle">
-                      <div
-                        className="h-full rounded-full bg-vermilion transition-all duration-300"
-                        style={{ width: `${pct}%` }}
-                      />
-                    </div>
-                    {nextResolved ? (
-                      <Link
-                        to={`/learn/${encodeURIComponent(nextResolved.course.id)}/${encodeURIComponent(nextResolved.lesson.id)}`}
-                        className="inline-flex min-h-11 w-full items-center justify-between rounded-lg bg-paper-subtle/75 px-3 text-xs font-medium text-ink transition-colors hover:bg-vermilion-soft hover:text-vermilion"
-                      >
-                        <span className="truncate">
-                          {doneSteps === 0 ? '从第 1 课开始：' : '继续：'}
-                          {nextResolved.lesson.title}
-                        </span>
-                        <ArrowRight className="ml-2 h-3.5 w-3.5 shrink-0" />
-                      </Link>
-                    ) : (
-                      <div className="text-xs text-ink-faint">共 {totalSteps} 节精选课时</div>
-                    )}
-                  </div>
-                </Card>
-              );
-            })}
-          </div>
-        </section>
-      )}
 
       {/* Multi-Dimensional Filter Controls */}
       <section aria-label="课程筛选" className="space-y-3.5">
@@ -558,6 +489,77 @@ export function LearnCatalogPage(): ReactElement {
           </div>
         )}
       </section>
+
+      {/* Curated Learning Paths Strip (when populated) */}
+      {learningPaths.length > 0 && (
+        <section aria-label="推荐学习路径" className="space-y-3 pt-2">
+          <SectionHeader
+            eyebrow="LEARNING PATHS"
+            title="推荐进阶路线"
+            subtitle="按目标与基础串联课时，循序渐进养成习舞习惯"
+          />
+          <div className="flex gap-3.5 overflow-x-auto pb-2 no-scrollbar">
+            {learningPaths.map((path) => {
+              const totalSteps = path.steps.length;
+              const doneSteps = path.steps.filter((s) => completedSet.has(s.lessonId)).length;
+              const nextStep =
+                path.steps.find((s) => !completedSet.has(s.lessonId)) ?? path.steps[0];
+              const nextResolved = nextStep ? getLesson(nextStep.lessonId) : undefined;
+              const pct = totalSteps > 0 ? Math.round((doneSteps / totalSteps) * 100) : 0;
+
+              return (
+                <Card
+                  key={path.id}
+                  variant="interactive"
+                  padding="md"
+                  className="flex w-[280px] sm:w-[310px] shrink-0 flex-col justify-between"
+                >
+                  <div>
+                    <div className="flex items-center justify-between gap-2">
+                      <Badge variant="indigo">
+                        <Compass className="h-3 w-3" />
+                        <span>{path.weeks} 周路线</span>
+                      </Badge>
+                      <span className="text-xs text-ink-faint">
+                        {doneSteps}/{totalSteps} 课
+                      </span>
+                    </div>
+                    <h3 className="mt-2.5 font-serif text-base font-semibold text-ink">
+                      {path.title}
+                    </h3>
+                    <p className="mt-1 text-xs leading-relaxed text-ink-muted line-clamp-2">
+                      {path.description}
+                    </p>
+                  </div>
+
+                  <div className="mt-4 space-y-2.5">
+                    <div className="h-1.5 w-full overflow-hidden rounded-full bg-paper-subtle">
+                      <div
+                        className="h-full rounded-full bg-vermilion transition-all duration-300"
+                        style={{ width: `${pct}%` }}
+                      />
+                    </div>
+                    {nextResolved ? (
+                      <Link
+                        to={`/learn/${encodeURIComponent(nextResolved.course.id)}/${encodeURIComponent(nextResolved.lesson.id)}`}
+                        className="inline-flex min-h-11 w-full items-center justify-between rounded-lg bg-paper-subtle/75 px-3 text-xs font-medium text-ink transition-colors hover:bg-vermilion-soft hover:text-vermilion"
+                      >
+                        <span className="truncate">
+                          {doneSteps === 0 ? '从第 1 课开始：' : '继续：'}
+                          {nextResolved.lesson.title}
+                        </span>
+                        <ArrowRight className="ml-2 h-3.5 w-3.5 shrink-0" />
+                      </Link>
+                    ) : (
+                      <div className="text-xs text-ink-faint">共 {totalSteps} 节精选课时</div>
+                    )}
+                  </div>
+                </Card>
+              );
+            })}
+          </div>
+        </section>
+      )}
     </div>
   );
 }

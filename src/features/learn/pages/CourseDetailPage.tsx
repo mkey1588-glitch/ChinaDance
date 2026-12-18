@@ -101,7 +101,7 @@ export function CourseDetailPage(): ReactElement {
       {/* Course Hero Card */}
       <Card variant="elevated" padding="none" className="overflow-hidden">
         <div className="grid grid-cols-1 lg:grid-cols-12">
-          <div className="p-4 pb-0 lg:col-span-5 lg:p-5">
+          <div className="p-4 pb-0 lg:col-span-5 lg:flex lg:items-center lg:p-5">
             <CourseCover
               title={course.title}
               subtitle={course.subtitle}
@@ -110,11 +110,11 @@ export function CourseDetailPage(): ReactElement {
               ethnicity={course.ethnicity}
               level={course.level}
               aspect="card"
-              className="h-full"
+              className="w-full"
             />
           </div>
 
-          <div className="flex flex-col justify-between p-5 lg:col-span-7 lg:py-6 lg:pr-6 lg:pl-2">
+          <div className="flex flex-col justify-between p-5 lg:col-span-7 lg:py-6 lg:pr-6 lg:pl-1">
             <div>
               <div className="flex flex-wrap items-center gap-2">
                 <Badge variant={systemMeta.badgeVariant} size="md">

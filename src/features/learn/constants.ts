@@ -1,4 +1,4 @@
-import type { DanceSystem, PracticeSpec } from '@/core/types';
+import type { DanceSystem, PracticeSpec, WidgetId } from '@/core/types';
 import type { BadgeVariant } from '@/components/ui';
 
 export interface DanceSystemMeta {
@@ -120,4 +120,39 @@ export const CAMERA_VIEW_LABELS: Record<'front' | 'side' | 'back' | 'top', strin
   side: '侧面视角',
   back: '背面视角',
   top: '俯视视角',
+};
+
+export const WIDGET_LABELS: Record<WidgetId, { title: string; description: string }> = {
+  'rhythm-tap': {
+    title: '节奏感训练',
+    description: '跟随中国舞常见拍号与民族鼓点敲击节拍',
+  },
+  'hand-shape': {
+    title: '手型实验室',
+    description: '拆解兰花掌、兰花指、虎口掌、剑指、孔雀手等经典手型',
+  },
+  'direction-points': {
+    title: '八个方位点',
+    description: '掌握舞台 1 点至 8 点的方向感与转身方位',
+  },
+  'circle-trace': {
+    title: '圆的轨迹',
+    description: '沿平圆、立圆、8 字圆描绘身韵圆融轨迹',
+  },
+  'breath-tichen': {
+    title: '呼吸与提沉',
+    description: '配合呼吸引导体会古典舞身韵的提、沉韵律',
+  },
+  'pose-puzzle': {
+    title: '姿态拼图',
+    description: '调整上肢与下肢姿态匹配经典中国舞基础造型',
+  },
+  'style-quiz': {
+    title: '舞种风格辨识',
+    description: '从体态、节奏与动律特征辨识各民族与古典舞风格',
+  },
+  'balance-lab': {
+    title: '重心与平衡实验',
+    description: '观察不同舞步支撑面下的重心投影与移动规律',
+  },
 };

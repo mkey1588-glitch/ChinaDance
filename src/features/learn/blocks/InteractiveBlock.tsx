@@ -2,14 +2,14 @@ import type { ReactElement } from 'react';
 import { Link } from 'react-router';
 import { ExternalLink, FlaskConical } from 'lucide-react';
 import type { Block } from '@/core/types';
-import { widgets } from '@/features/lab';
 import { Card } from '@/components/ui';
+import { WIDGET_LABELS } from '../constants';
 import { LazyInteractiveWidget } from '../components/LazyInteractiveWidget';
 
 type InteractiveBlockData = Extract<Block, { type: 'interactive' }>;
 
 export function InteractiveBlock({ block }: { block: InteractiveBlockData }): ReactElement {
-  const meta = widgets[block.widgetId];
+  const meta = WIDGET_LABELS[block.widgetId];
 
   return (
     <Card variant="elevated" padding="none" className="overflow-hidden border-indigo/25">
