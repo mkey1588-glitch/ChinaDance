@@ -96,7 +96,7 @@ export function TabsTrigger({
       disabled={disabled}
       onClick={() => onValueChange(value)}
       className={cn(
-        'inline-flex min-h-10 shrink-0 items-center justify-center gap-1.5 whitespace-nowrap text-sm font-medium transition-all cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed',
+        'inline-flex min-h-11 shrink-0 items-center justify-center gap-1.5 whitespace-nowrap text-sm font-medium transition-all cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed',
         variant === 'pills' &&
           cn(
             'rounded-lg px-3.5 py-1.5',

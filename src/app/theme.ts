@@ -41,12 +41,12 @@ export function useTheme() {
     const handleEvent = (event: Event) => {
       const next = (event as CustomEvent<ThemeMode>).detail;
       if (next === 'light' || next === 'dark') {
-        setThemeState(next);
+        setThemeState((prev) => (prev === next ? prev : next));
       }
     };
     const handleStorage = (event: StorageEvent) => {
       if (event.key === STORAGE_KEY && (event.newValue === 'light' || event.newValue === 'dark')) {
-        setThemeState(event.newValue);
+        setThemeState((prev) => (prev === event.newValue ? prev : (event.newValue as ThemeMode)));
       }
     };
     window.addEventListener(THEME_EVENT, handleEvent);
@@ -63,12 +63,10 @@ export function useTheme() {
   }, []);
 
   const toggleTheme = useCallback(() => {
-    setThemeState((prev) => {
-      const next: ThemeMode = prev === 'dark' ? 'light' : 'dark';
-      applyTheme(next);
-      return next;
-    });
-  }, []);
+    const next: ThemeMode = theme === 'dark' ? 'light' : 'dark';
+    setThemeState(next);
+    applyTheme(next);
+  }, [theme]);
 
   return { theme, setTheme, toggleTheme };
 }

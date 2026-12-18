@@ -191,8 +191,8 @@ export function Layout(): ReactElement {
       {/* Main Content Area */}
       <div className="flex min-w-0 flex-1 flex-col">
         {/* Mobile Top Bar (<1024px) */}
-        <header className="pt-safe sticky top-0 z-30 flex items-center justify-between border-b border-border bg-paper/90 px-4 py-2.5 backdrop-blur-md lg:hidden">
-          <Link to="/" className="flex items-center gap-2.5">
+        <header className="pt-safe sticky top-0 z-30 flex items-center justify-between border-b border-border bg-paper/90 px-4 py-1.5 backdrop-blur-md lg:hidden">
+          <Link to="/" className="flex min-h-11 items-center gap-2.5 pr-2">
             <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-vermilion font-serif text-sm font-bold text-white shadow-xs ring-1 ring-inset ring-white/30">
               舞
             </span>

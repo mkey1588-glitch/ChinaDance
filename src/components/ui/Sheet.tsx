@@ -84,7 +84,7 @@ export function Sheet({
               type="button"
               onClick={onClose}
               aria-label="关闭"
-              className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl text-ink-muted hover:bg-paper-subtle hover:text-ink cursor-pointer"
+              className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl text-ink-muted hover:bg-paper-subtle hover:text-ink cursor-pointer"
             >
               <X className="h-5 w-5" />
             </button>

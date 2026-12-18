@@ -8,7 +8,30 @@ import { VitePWA } from 'vite-plugin-pwa';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
+function resolveIsolatedCacheDir(): string {
+  const argv = process.argv;
+  let tag = '';
+  for (let i = 0; i < argv.length; i++) {
+    const arg = argv[i];
+    if (arg === '--port' && argv[i + 1]) {
+      tag = `p${argv[i + 1]}`;
+      break;
+    }
+    if (arg.startsWith('--port=')) {
+      tag = `p${arg.slice('--port='.length)}`;
+      break;
+    }
+    if (arg === '--outDir' && argv[i + 1]) {
+      tag = argv[i + 1].replace(/[^a-zA-Z0-9_-]/g, '_');
+    } else if (arg.startsWith('--outDir=')) {
+      tag = arg.slice('--outDir='.length).replace(/[^a-zA-Z0-9_-]/g, '_');
+    }
+  }
+  return tag ? `node_modules/.vite-${tag}` : 'node_modules/.vite';
+}
+
 export default defineConfig({
+  cacheDir: resolveIsolatedCacheDir(),
   plugins: [
     react(),
     tailwindcss(),
