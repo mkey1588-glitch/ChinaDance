@@ -1,57 +1,71 @@
 import type { ReactElement } from 'react';
-import type { HandShape, LandmarkName, Motion, Pose, SampledPose } from '@/core/types';
+import type { JointName, Motion, Pose } from '@/core/types';
+
+export {
+  ALL_JOINTS,
+  ALL_LANDMARKS,
+  DIRECTION_POINTS,
+  FOOT_HEEL_LOCAL_OFFSET,
+  FOOT_INDEX_LOCAL_OFFSET,
+  FOOT_TOE_SOLE_LOCAL_OFFSET,
+  HAND_SHAPE_LABELS,
+  HAND_TIP_LOCAL_OFFSET,
+  HEAD_CROWN_LOCAL_OFFSET,
+  JOINT_LABELS,
+  NOSE_LOCAL_OFFSET,
+  SKELETON_DEFS,
+  SKELETON_MAP,
+  computeJointWorldTransforms,
+  eulerXYZToMat3,
+  getActiveCue,
+  getGroundOffsetY,
+  getPeakPoseTime,
+  mirrorHands,
+  mirrorPose,
+  mirrorRoot,
+  mirrorSampledPose,
+  poseToLandmarks,
+  samplePose,
+  type DirectionPointSpec,
+  type JointDef,
+  type JointWorldTransform,
+  type Mat3,
+  type Vec3,
+} from './kinematics';
+
+export type CameraViewPreset = 'front' | 'side' | 'back' | 'top';
 
 export interface MotionPlayerProps {
   motionId: string;
-  initialView?: 'front' | 'side' | 'back' | 'top';
+  motion?: Motion;
+  initialView?: CameraViewPreset;
   compact?: boolean;
   autoPlay?: boolean;
   mirror?: boolean;
+  onMirrorChange?: (mirror: boolean) => void;
+  controlledTime?: number;
+  initialTime?: number;
+  playing?: boolean;
+  onPlayingChange?: (playing: boolean) => void;
+  showCompass?: boolean;
+  showRibbons?: boolean;
+  showExpandLink?: boolean;
   className?: string;
   onBeatChange?: (beat: number) => void;
 }
 
 export interface PoseFigureProps {
   motionId: string;
+  motion?: Motion;
+  pose?: Pose;
+  root?: { pos?: [number, number, number]; rotY?: number };
   t?: number;
   size?: number;
+  view?: 'front' | 'side' | 'back' | 'three-quarter';
   mirror?: boolean;
+  showJoints?: boolean;
+  highlightJoints?: JointName[];
   className?: string;
-}
-
-export function samplePose(_m: Motion, _tBeats: number): SampledPose {
-  return {
-    pose: {},
-    root: { pos: [0, 0, 0], rotY: 0 },
-    hands: { l: 'natural' as HandShape, r: 'natural' as HandShape },
-  };
-}
-
-export function poseToLandmarks(
-  _pose: Pose,
-  _root?: { pos?: [number, number, number]; rotY?: number },
-): Record<LandmarkName, [number, number, number]> {
-  return {
-    nose: [0, 1.56, 0.08],
-    l_shoulder: [0.18, 1.38, 0],
-    r_shoulder: [-0.18, 1.38, 0],
-    l_elbow: [0.2, 1.1, 0],
-    r_elbow: [-0.2, 1.1, 0],
-    l_wrist: [0.2, 0.84, 0],
-    r_wrist: [-0.2, 0.84, 0],
-    l_hip: [0.1, 0.92, 0],
-    r_hip: [-0.1, 0.92, 0],
-    l_knee: [0.1, 0.5, 0],
-    r_knee: [-0.1, 0.5, 0],
-    l_ankle: [0.1, 0.08, 0],
-    r_ankle: [-0.1, 0.08, 0],
-    l_foot_index: [0.1, 0.02, 0.16],
-    r_foot_index: [-0.1, 0.02, 0.16],
-  };
-}
-
-export function mirrorPose(pose: Pose): Pose {
-  return { ...pose };
 }
 
 export function MotionPlayer({ motionId, className }: MotionPlayerProps): ReactElement {
@@ -59,7 +73,7 @@ export function MotionPlayer({ motionId, className }: MotionPlayerProps): ReactE
     <div
       className={`flex min-h-[220px] items-center justify-center rounded-2xl border border-ink/10 bg-paper-elevated p-6 text-sm text-ink-muted ${className ?? ''}`}
     >
-      3D 动作播放器加载中 · {motionId}
+      3D 动作播放器加载中 · {motionId ?? '自定义动作'}
     </div>
   );
 }
@@ -70,7 +84,7 @@ export function PoseFigure({ motionId, size = 120, className }: PoseFigureProps)
       width={size}
       height={size}
       viewBox="0 0 120 120"
-      aria-label={`动作姿态示意 ${motionId}`}
+      aria-label={`动作姿态示意 ${motionId ?? 'pose'}`}
       className={`rounded-xl bg-paper-subtle text-ink-muted ${className ?? ''}`}
     >
       <circle cx="60" cy="24" r="9" fill="none" stroke="currentColor" strokeWidth="2.5" />
