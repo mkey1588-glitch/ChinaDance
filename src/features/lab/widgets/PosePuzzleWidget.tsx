@@ -64,6 +64,28 @@ const PUZZLE_LEVELS: PosePuzzleLevel[] = [
     ],
   },
   {
+    id: 'anzhang',
+    motionId: 'arm-anzhang',
+    name: '按掌',
+    tag: '古典基础手位',
+    view: 'front',
+    cue: '双臂在腹前柔和按沉，大臂略斜开、肘部下坠、前臂合抱于丹田前方。',
+    basePose: {
+      lShoulder: [0, 0, -5],
+      rShoulder: [0, 0, 5],
+      lUpperArm: [-30, 0, 0],
+      rUpperArm: [-30, 0, 0],
+      lThigh: [0, 12, 3],
+      rThigh: [0, -12, -3],
+    },
+    controls: [
+      { id: 'lu-z', label: '左大臂斜开', joint: 'lUpperArm', axis: 2, min: 0, max: 90, step: 5, initial: 75, target: 35, highlightLandmark: 'l_elbow' },
+      { id: 'lf-x', label: '左小臂前按', joint: 'lForearm', axis: 0, min: -110, max: 0, step: 5, initial: -10, target: -60, highlightLandmark: 'l_wrist' },
+      { id: 'ru-z', label: '右大臂斜开', joint: 'rUpperArm', axis: 2, min: -90, max: 0, step: 5, initial: -75, target: -35, highlightLandmark: 'r_elbow' },
+      { id: 'rf-x', label: '右小臂前按', joint: 'rForearm', axis: 0, min: -110, max: 0, step: 5, initial: -10, target: -60, highlightLandmark: 'r_wrist' },
+    ],
+  },
+  {
     id: 'shunfengqi',
     motionId: 'arm-shunfengqi',
     name: '顺风旗',

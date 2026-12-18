@@ -665,7 +665,7 @@ export function RhythmTapWidget({
             })}
 
             {!running && (
-              <div className="absolute inset-0 flex items-center justify-center pl-12 text-xs text-ink-muted">
+              <div className="absolute inset-0 flex items-center justify-center pr-3 pl-[31%] text-left text-xs leading-snug text-ink-muted sm:justify-center sm:pl-[26%]">
                 点击「开始」后，音符抵达左侧朱红圈时击鼓
               </div>
             )}

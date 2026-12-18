@@ -14,7 +14,7 @@ export const widgets: Record<WidgetId, LabWidgetMeta> = {
     id: 'rhythm-tap',
     title: '节奏感训练',
     subtitle: '拍号强弱 · 民族鼓点 · 击拍准度',
-    description: '跟随 2/4、3/4、4/4 及秧歌切分、藏族弦子、蒙古马步等鼓点实时击拍，校准节奏与连击感。',
+    description: '跟随 2/4、3/4、4/4、6/8、12/8 及秧歌切分、藏族弦子、朝鲜族古格里等鼓点实时击拍，校准节奏与连击感。',
     category: 'rhythm',
     categoryLabel: '节奏与呼吸',
     difficulty: 1,
