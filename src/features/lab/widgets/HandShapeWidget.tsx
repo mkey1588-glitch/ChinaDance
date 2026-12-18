@@ -644,7 +644,7 @@ export function HandShapeWidget({
                       <strong className="text-ink">{deck[qIndex].target.name}：</strong>
                       {deck[qIndex].target.cue}。
                     </p>
-                    <Button variant="primary" size="sm" onClick={handleNextQuestion}>
+                    <Button variant="primary" size="md" onClick={handleNextQuestion}>
                       {qIndex + 1 < deck.length ? '下一题' : '查看成绩'}
                     </Button>
                   </div>

@@ -520,19 +520,25 @@ export function RhythmTapWidget({
         {/* Pattern info + BPM + Voice */}
         <div className="grid gap-3 rounded-xl border border-border/70 bg-paper-subtle/45 p-3 sm:grid-cols-2">
           <div className="flex flex-col justify-between gap-2">
-            <div className="flex items-center justify-between text-xs">
+            <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
               <span className="font-medium text-ink">
                 速度 <span className="font-serif text-base font-bold text-vermilion">{bpm}</span> BPM
               </span>
-              <div className="flex gap-1">
+              <div className="flex items-center gap-1.5">
                 {[0.8, 1, 1.2].map((mult) => {
                   const target = Math.round(selectedPattern.defaultBpm * mult);
+                  const isActive = bpm === target;
                   return (
                     <button
                       key={mult}
                       type="button"
                       onClick={() => handleBpmChange(target)}
-                      className="rounded-md border border-border bg-paper-elevated px-1.5 py-0.5 text-[11px] text-ink-muted hover:text-vermilion cursor-pointer"
+                      className={cn(
+                        'inline-flex min-h-11 min-w-11 items-center justify-center rounded-lg border px-3 text-xs font-medium transition-colors cursor-pointer',
+                        isActive
+                          ? 'border-vermilion bg-vermilion-soft text-vermilion'
+                          : 'border-border bg-paper-elevated text-ink-muted hover:text-vermilion',
+                      )}
                     >
                       {mult}x
                     </button>

@@ -567,7 +567,7 @@ export function DirectionPointsWidget({
                       </div>
                       <Button
                         variant="outline"
-                        size="sm"
+                        size="md"
                         onClick={() =>
                           setFacingPoint(((facingPoint % 8) + 1) as DirectionPoint['point'])
                         }

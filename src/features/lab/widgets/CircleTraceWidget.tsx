@@ -528,7 +528,7 @@ export function CircleTraceWidget({
           <div className="flex items-center gap-1.5">
             <Button
               variant="outline"
-              size="sm"
+              size="md"
               onClick={() => setShowGuideBead((v) => !v)}
               leftIcon={
                 showGuideBead ? <Eye className="h-3.5 w-3.5" /> : <EyeOff className="h-3.5 w-3.5" />
@@ -538,7 +538,7 @@ export function CircleTraceWidget({
             </Button>
             <Button
               variant="ghost"
-              size="sm"
+              size="md"
               onClick={handleClear}
               leftIcon={<Eraser className="h-3.5 w-3.5" />}
             >

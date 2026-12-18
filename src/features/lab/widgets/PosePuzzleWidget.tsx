@@ -568,7 +568,7 @@ export function PosePuzzleWidget({
               </div>
               <Button
                 variant="ghost"
-                size="sm"
+                size="md"
                 onClick={() => {
                   setValues(buildInitialValues(level));
                   setClearedBanner(null);

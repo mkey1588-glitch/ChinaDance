@@ -674,7 +674,7 @@ export function BalanceLabWidget({
                 ) : (
                   <Button
                     variant="outline"
-                    size="sm"
+                    size="md"
                     onClick={() => setCog(activeStance.ideal)}
                     leftIcon={<RotateCcw className="h-3.5 w-3.5" />}
                   >

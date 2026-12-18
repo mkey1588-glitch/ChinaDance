@@ -331,7 +331,7 @@ export function StyleQuizWidget({
               {current.patternId && (
                 <Button
                   variant={playingAudio ? 'primary' : 'subtle'}
-                  size="sm"
+                  size="md"
                   onClick={() => handlePlayPattern(current.patternId!)}
                   leftIcon={<Volume2 className="h-3.5 w-3.5" />}
                 >
@@ -410,7 +410,7 @@ export function StyleQuizWidget({
                 </span>
                 <span className="text-ink-muted">{current.explain}</span>
               </div>
-              <Button variant="primary" size="sm" onClick={handleNext}>
+              <Button variant="primary" size="md" onClick={handleNext}>
                 {idx + 1 < deck.length ? '下一题' : '查看成绩'}
               </Button>
             </div>
