@@ -215,11 +215,20 @@ export function classifyCameraError(err: unknown): TrackerError {
   };
 }
 
+const TRACKER_ERROR_CODES: ReadonlySet<string> = new Set<TrackerErrorCode>([
+  'permission-denied',
+  'no-camera',
+  'camera-busy',
+  'model-load-failed',
+  'unsupported',
+]);
+
 function isTrackerError(err: unknown): err is TrackerError {
+  if (typeof err !== 'object' || err === null) return false;
+  const maybe = err as { code?: unknown; message?: unknown };
   return (
-    typeof err === 'object' &&
-    err !== null &&
-    'code' in err &&
-    'message' in err
+    typeof maybe.code === 'string' &&
+    TRACKER_ERROR_CODES.has(maybe.code) &&
+    typeof maybe.message === 'string'
   );
 }

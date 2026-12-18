@@ -118,8 +118,8 @@ export function CameraStage({
     if (detected2D) {
       drawSkeleton2D(ctx, detected2D, w, h, {
         jointScores: frameResult?.jointScores,
-        // Camera video itself is CSS-flipped when mirror=true, so mirror canvas X only for live camera
-        mirrorX: source === 'camera' && mirror,
+        // Both detected2D & reference2D are already normalized to visual screen space
+        mirrorX: false,
         ghostReference: reference2D ?? undefined,
         lineWidth: 4,
       });
@@ -163,24 +163,36 @@ export function CameraStage({
         {/* Top-left Status Badge */}
         <div className="absolute left-3 top-3 z-10 flex flex-wrap items-center gap-1.5">
           {source === 'demo' && (
-            <Badge variant="indigo" size="md" className="shadow-xs backdrop-blur-xs">
+            <Badge
+              variant="indigo"
+              size="md"
+              className="border border-indigo/30 bg-paper-elevated/95 shadow-sm backdrop-blur-xs"
+            >
               <Sparkles className="h-3 w-3" aria-hidden="true" />
               模拟演示模式
             </Badge>
           )}
           {source === 'camera' && (
-            <Badge variant="jade" size="md" className="shadow-xs backdrop-blur-xs">
+            <Badge
+              variant="jade"
+              size="md"
+              className="border border-jade/35 bg-paper-elevated/95 shadow-sm backdrop-blur-xs"
+            >
               <Camera className="h-3 w-3" aria-hidden="true" />
               本地摄像头{trackerInfo ? ` · ${trackerInfo.delegate}` : ''}
             </Badge>
           )}
           {isRecording && (
-            <Badge variant="vermilion" size="md" className="animate-pulse shadow-xs">
+            <Badge
+              variant="vermilion"
+              size="md"
+              className="animate-pulse border border-vermilion/40 bg-paper-elevated/95 shadow-sm"
+            >
               <span className="h-2 w-2 rounded-full bg-vermilion" />
               诊断录制中
             </Badge>
           )}
-          <Badge variant="outline" size="sm" className="bg-paper-elevated/85 backdrop-blur-xs">
+          <Badge variant="outline" size="sm" className="bg-paper-elevated/95 text-ink shadow-xs backdrop-blur-xs">
             {mirror ? '镜面模式' : '同侧模式'}
           </Badge>
         </div>

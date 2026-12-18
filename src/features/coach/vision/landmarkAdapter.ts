@@ -113,6 +113,21 @@ export function projectLandmarksTo2D(
   return out;
 }
 
+/** Horizontally mirrors normalized 2D landmarks (`x -> 1 - x`) into CSS-mirrored screen space. */
+export function mirror2DLandmarks(
+  landmarks: Normalized2DLandmarks,
+): Normalized2DLandmarks {
+  const out: Normalized2DLandmarks = {};
+  for (const [name, pt] of Object.entries(landmarks) as [
+    LandmarkName,
+    { x: number; y: number; visibility?: number },
+  ][]) {
+    if (!pt) continue;
+    out[name] = { ...pt, x: 1 - pt.x };
+  }
+  return out;
+}
+
 const SKELETON_EDGES: ReadonlyArray<{
   from: LandmarkName;
   to: LandmarkName;

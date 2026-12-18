@@ -1017,3 +1017,24 @@ export function computeHoldStability(snapshots: readonly LandmarkMap[]): number 
   // 0.005m/frame jitter = very steady (95+), 0.06m/frame = shaky (~40)
   return clamp(Math.round(100 * (1 - clamp((meanDisp - 0.004) / 0.08, 0, 1))), 0, 100);
 }
+
+/**
+ * Returns deduplicated rhythm target keyframes for a Motion.
+ * For looping motions that include both `t === 0` and a closing `t === motion.beats` key,
+ * skips `t === motion.beats` so cycle boundaries never collide or double-judge.
+ */
+export function getRhythmTargetKeys(motion: Motion): Motion['keys'] {
+  if (!motion.keys || motion.keys.length === 0) return [];
+  const hasZeroKey = motion.keys.some((k) => Math.abs(k.t) < 1e-4);
+  const seenBeats = new Set<number>();
+  const filtered = motion.keys.filter((k) => {
+    if (motion.loop && hasZeroKey && Math.abs(k.t - motion.beats) < 1e-4) {
+      return false;
+    }
+    const bucket = Math.round(k.t * 1000);
+    if (seenBeats.has(bucket)) return false;
+    seenBeats.add(bucket);
+    return true;
+  });
+  return filtered.length > 0 ? filtered : motion.keys;
+}

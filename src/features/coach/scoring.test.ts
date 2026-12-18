@@ -9,6 +9,7 @@ import {
   computeHoldStability,
   createComboState,
   fromLandmarkMap,
+  getRhythmTargetKeys,
   mirrorLandmarks,
   scoreFrameAgainstMotion,
   scorePose,
@@ -17,6 +18,8 @@ import {
   updateCombo,
 } from './scoring';
 import type { LandmarkMap, Vec3 } from './types';
+import { mirror2DLandmarks, projectLandmarksTo2D } from './vision/landmarkAdapter';
+import { classifyCameraError } from './vision/poseTracker';
 
 /** Realistic standing classical dance "顺风旗" asymmetric pose (right arm high, left arm out to side). */
 const ASYMMETRIC_REFERENCE: LandmarkMap = {
@@ -312,5 +315,73 @@ describe('Coach Pure Scoring Engine', () => {
 
     expect(lowScore.score).toBeGreaterThanOrEqual(90);
     expect(highScore.score).toBeLessThan(lowScore.score - 20);
+  });
+
+  it('classifies standard browser DOMException errors properly instead of leaking raw English messages (AI-01)', () => {
+    const domDenied = new DOMException('Permission denied', 'NotAllowedError');
+    const classified = classifyCameraError(domDenied);
+    expect(classified.code).toBe('permission-denied');
+    expect(classified.message).toContain('未获得摄像头权限');
+
+    const domNotFound = new DOMException('Requested device not found', 'NotFoundError');
+    expect(classifyCameraError(domNotFound).code).toBe('no-camera');
+
+    const alreadyClassified = classifyCameraError({
+      code: 'unsupported',
+      message: 'custom msg',
+    });
+    expect(alreadyClassified).toEqual({ code: 'unsupported', message: 'custom msg' });
+  });
+
+  it('aligns mirrored 2D camera landmarks and mirrored reference projection to the same screen side (AI-02)', () => {
+    // Reference has left arm extended far out on viewer-right (+X = +0.68).
+    // In mirror mode, the dancer mimics viewer-right by extending their anatomical RIGHT arm:
+    // - mirroredRef.r_wrist is at x = -0.68; projected with mirrorVisual=true -> screen-right (~0.79).
+    // - In an unflipped camera frame, dancer's extended right arm is on camera-left (~0.21);
+    //   mirror2DLandmarks flips it ONCE into CSS-mirrored screen space -> screen-right (~0.79)!
+    const mirroredRef = mirrorLandmarks(ASYMMETRIC_REFERENCE);
+    const ref2D = projectLandmarksTo2D(mirroredRef, { mirrorVisual: true });
+    const rawCamera2D = {
+      r_wrist: { x: 0.21, y: 0.31, visibility: 1 },
+      l_wrist: { x: 0.54, y: 0.1, visibility: 1 },
+    };
+    const alignedCamera2D = mirror2DLandmarks(rawCamera2D);
+
+    expect(ref2D.r_wrist!.x).toBeGreaterThan(0.7);
+    expect(alignedCamera2D.r_wrist!.x).toBeCloseTo(0.79, 2);
+    expect(Math.abs(alignedCamera2D.r_wrist!.x - ref2D.r_wrist!.x)).toBeLessThan(0.05);
+
+    expect(ref2D.l_wrist!.x).toBeLessThan(0.5);
+    expect(alignedCamera2D.l_wrist!.x).toBeLessThan(0.5);
+    expect(Math.abs(alignedCamera2D.l_wrist!.x - ref2D.l_wrist!.x)).toBeLessThan(0.05);
+  });
+
+  it('deduplicates boundary keyframe t === beats on looping motions for Rhythm mode (AI-03)', () => {
+    const loopMotion: Motion = {
+      id: 'test-yunshou',
+      name: '测试云手',
+      category: 'shenyun',
+      meter: '4/4',
+      bpm: 72,
+      beats: 8,
+      loop: true,
+      keys: [
+        { t: 0, pose: {} },
+        { t: 2, pose: {} },
+        { t: 4, pose: {} },
+        { t: 6, pose: {} },
+        { t: 8, pose: {} },
+      ],
+      cues: [{ t: 0, text: '云手' }],
+      mirrorable: true,
+      description: 'loop boundary dedupe test',
+    };
+
+    const targets = getRhythmTargetKeys(loopMotion);
+    expect(targets.map((k) => k.t)).toEqual([0, 2, 4, 6]);
+
+    // Non-looping motions keep their closing keyframe at t === beats
+    const nonLoopTargets = getRhythmTargetKeys({ ...loopMotion, loop: false });
+    expect(nonLoopTargets.map((k) => k.t)).toEqual([0, 2, 4, 6, 8]);
   });
 });

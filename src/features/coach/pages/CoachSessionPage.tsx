@@ -43,10 +43,12 @@ import { CoachSettingsSection } from '../components/CoachSettingsSection';
 import { generateDemoFrame } from '../demoSimulator';
 import { resolveMotion } from '../fallbackMotion';
 import {
+  ALL_LANDMARKS,
   aggregateSessionScores,
   classifyHitTier,
   computeHoldStability,
   createComboState,
+  getRhythmTargetKeys,
   mirrorLandmarks,
   scoreFrameAgainstMotion,
   scorePose,
@@ -65,7 +67,7 @@ import {
   type Normalized2DLandmarks,
   type ReplayFrame,
 } from '../types';
-import { projectLandmarksTo2D } from '../vision/landmarkAdapter';
+import { mirror2DLandmarks, projectLandmarksTo2D } from '../vision/landmarkAdapter';
 import {
   PoseTracker,
   classifyCameraError,
@@ -163,6 +165,11 @@ export function CoachSessionPage(): ReactElement {
       label: `造型 ${idx + 1}（第 ${k.t} 拍）`,
     }));
   }, [motion]);
+
+  const rhythmKeys = useMemo(
+    () => (motion ? getRhythmTargetKeys(motion) : []),
+    [motion],
+  );
 
   const holdTargetBeat = keyTargets[Math.min(selectedKeyIndex, keyTargets.length - 1)]?.t ?? 0;
 
@@ -446,7 +453,17 @@ export function CoachSessionPage(): ReactElement {
           const adapted = trackerRef.current.detectVideoFrame(videoRef.current, nowMs);
           nextRef2D = projectLandmarksTo2D(expectedRefForDisplay, { mirrorVisual: mirror });
           if (adapted) {
-            nextDetected2D = adapted.landmarks2D;
+            // Align live camera 2D landmarks once with CSS-mirrored video so CameraStage & ReplayCompare match reference2D
+            nextDetected2D = mirror
+              ? mirror2DLandmarks(adapted.landmarks2D)
+              : adapted.landmarks2D;
+            // Populate full LandmarkMap for Hold stability tracking in live camera mode
+            const stabilityMap = {} as LandmarkMap;
+            for (const lmKey of ALL_LANDMARKS) {
+              stabilityMap[lmKey] =
+                adapted.landmarks3D[lmKey]?.pos ?? expectedRefForDisplay[lmKey];
+            }
+            detectedMapForStability = stabilityMap;
             evalResult =
               mode === 'hold'
                 ? scorePose(adapted.landmarks3D, refMap, {
@@ -557,10 +574,10 @@ export function CoachSessionPage(): ReactElement {
               audioRef.current?.playBeat(beatInt, motion.meter);
             }
 
-            // Evaluate every keyframe instance across cycles
+            // Evaluate every deduplicated keyframe instance across cycles (no boundary double-judging)
             const cycle = Math.floor(elapsedBeatsLocal / motion.beats);
             for (const c of [Math.max(0, cycle - 1), cycle]) {
-              for (const key of motion.keys) {
+              for (const key of rhythmKeys) {
                 const absBeat = c * motion.beats + key.t;
                 const keyUid = `${c}-${key.t}`;
                 if (judgedRhythmKeysRef.current.has(keyUid)) continue;
@@ -614,6 +631,7 @@ export function CoachSessionPage(): ReactElement {
     mirror,
     demoNoise,
     holdTargetBeat,
+    rhythmKeys,
     targetTotalBeats,
     finishSession,
     // Deliberately exclude totalBeatsElapsed so loop doesn't restart every frame
@@ -645,26 +663,26 @@ export function CoachSessionPage(): ReactElement {
       ? holdProgress
       : Math.min(100, (totalBeatsElapsed / Math.max(1, targetTotalBeats)) * 100);
 
-  // Upcoming rhythm markers for Rhythm mode runway
+  // Upcoming rhythm markers for Rhythm mode runway (deduplicated at loop boundaries)
   const rhythmRunwayMarkers = useMemo(() => {
     if (mode !== 'rhythm') return [];
     const markers: Array<{ id: string; relBeats: number; label: string }> = [];
     const maxCycles = Math.ceil(targetTotalBeats / motion.beats) + 1;
     for (let c = 0; c < maxCycles; c++) {
-      for (let i = 0; i < motion.keys.length; i++) {
-        const absBeat = c * motion.beats + motion.keys[i].t;
+      for (let i = 0; i < rhythmKeys.length; i++) {
+        const absBeat = c * motion.beats + rhythmKeys[i].t;
         const rel = absBeat - totalBeatsElapsed;
         if (rel >= -0.6 && rel <= 4.2) {
           markers.push({
             id: `${c}-${i}`,
             relBeats: rel,
-            label: `拍 ${motion.keys[i].t}`,
+            label: `拍 ${rhythmKeys[i].t}`,
           });
         }
       }
     }
     return markers;
-  }, [mode, motion, targetTotalBeats, totalBeatsElapsed]);
+  }, [mode, motion, rhythmKeys, targetTotalBeats, totalBeatsElapsed]);
 
   return (
     <div className="mx-auto max-w-7xl space-y-4 px-3 py-4 pb-10 sm:px-6">
