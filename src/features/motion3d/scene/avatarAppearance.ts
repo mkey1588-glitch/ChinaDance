@@ -76,11 +76,12 @@ function yieldToMain(): Promise<void> {
 
 /**
  * Adaptive resolution cap for enhanced canvas textures:
- * - Mobile viewports (<768px): cap at 1024px to protect mobile GPU VRAM & load speed.
+ * - Mobile viewports (<768px): cap at 768px (still >2x oversampled on 390px phone screens while cutting
+ *   JS pixel work & mobile GPU VRAM by ~44% vs 1024px).
  * - Desktop: up to 1536px for razor-sharp close-up portraits with ~44% less VRAM than 2048px.
  */
 function getTargetColorResolution(srcW: number, srcH: number): [number, number] {
-  const maxDim = isMobileViewport() ? 1024 : 1536;
+  const maxDim = isMobileViewport() ? 768 : 1536;
   const scale = Math.min(1, maxDim / Math.max(srcW, srcH));
   return [Math.max(1, Math.round(srcW * scale)), Math.max(1, Math.round(srcH * scale))];
 }
@@ -256,6 +257,27 @@ function ensureMutableFloatPosition(geom: THREE.BufferGeometry): THREE.BufferAtt
   return attr;
 }
 
+function ensureMutableFloatNormal(geom: THREE.BufferGeometry): THREE.BufferAttribute | null {
+  const nrm = geom.getAttribute('normal');
+  if (!nrm) return null;
+  if (
+    nrm instanceof THREE.BufferAttribute &&
+    nrm.array instanceof Float32Array &&
+    !nrm.normalized
+  ) {
+    return nrm;
+  }
+  const f32 = new Float32Array(nrm.count * 3);
+  for (let i = 0; i < nrm.count; i++) {
+    f32[i * 3] = nrm.getX(i);
+    f32[i * 3 + 1] = nrm.getY(i);
+    f32[i * 3 + 2] = nrm.getZ(i);
+  }
+  const attr = new THREE.BufferAttribute(f32, 3);
+  geom.setAttribute('normal', attr);
+  return attr;
+}
+
 /**
  * Computes exact linear bind-pose skinning matrix:
  * M_skin = mesh.matrixWorld * mesh.bindMatrixInverse * sum(w_k * B_k * invB_k) * mesh.bindMatrix
@@ -298,8 +320,9 @@ function computeVertexWorldSkinMatrix(
 }
 
 /**
- * Smoothly tapers Rocketbox's loose bootcut jeans ankle/calf cuffs radially inward toward the
- * calf-to-foot leg bone axis so her legs read as sleek, elongated classical dance tights.
+ * Smoothly tapers Rocketbox's loose bootcut jeans calf AND wide ankle cuff hem radially inward
+ * toward the calf-to-foot leg bone axis (and lifts the dragging back-heel overhang up to the
+ * slipper collar) so her legs read as sleek, elongated classical dance tights with ZERO bell-bottom flare!
  */
 export function taperDanceLeggingsGeometry(bodyMesh: THREE.SkinnedMesh): number {
   const geom = bodyMesh.geometry;
@@ -336,9 +359,9 @@ export function taperDanceLeggingsGeometry(bodyMesh: THREE.SkinnedMesh): number 
   for (let i = 0; i < pos.count; i++) {
     const u = uv.getX(i);
     const v = uv.getY(i);
-    // Pants UV islands only (strictly excludes shoes, skin, and tunic)
-    const isRightLeg = u < 0.305 && v > 0.62;
-    const isLeftLeg = u > 0.695 && v > 0.62;
+    // Dedicated pants UV islands only (strictly excludes shoes, foot skin, and tunic; 0 bridging tris)
+    const isRightLeg = u < 0.305 && v > 0.6;
+    const isLeftLeg = u > 0.695 && v > 0.6;
     if (!isRightLeg && !isLeftLeg) continue;
 
     vLocal.fromBufferAttribute(pos, i);
@@ -346,12 +369,8 @@ export function taperDanceLeggingsGeometry(bodyMesh: THREE.SkinnedMesh): number 
     bodyMesh.applyBoneTransform(i, vWorld);
     vWorld.applyMatrix4(bodyMesh.matrixWorld);
 
-    // Taper smoothly from below knee (y=0.45) to ankle cuff (y=0.075), peaking at calf/cuff flare
-    if (vWorld.y > 0.45 || vWorld.y < 0.06) continue;
-    const upperFade = smoothstep(0.45, 0.28, vWorld.y);
-    const lowerFade = smoothstep(0.06, 0.1, vWorld.y);
-    const pull = 0.21 * upperFade * lowerFade;
-    if (pull < 0.005) continue;
+    // Taper continuously from below knee (y=0.46) ALL THE WAY down to the bottom jeans cuff hem (y=0.02)!
+    if (vWorld.y > 0.46) continue;
 
     const segA = isLeftLeg ? pLC : pRC;
     const segB = isLeftLeg ? pLF : pRF;
@@ -361,9 +380,39 @@ export function taperDanceLeggingsGeometry(bodyMesh: THREE.SkinnedMesh): number 
     const t = Math.max(0, Math.min(1, vWorld.clone().sub(segA).dot(vAxis) / segLenSq));
     vClosest.copy(segA).addScaledVector(vAxis, t);
 
-    // Pull radially toward leg bone axis (preserving Y height cleanly!)
-    vWorld.x += (vClosest.x - vWorld.x) * pull;
-    vWorld.z += (vClosest.z - vWorld.z) * pull;
+    const dx = vWorld.x - vClosest.x;
+    const dz = vWorld.z - vClosest.z;
+    const rad = Math.hypot(dx, dz);
+    if (rad < 1e-5) continue;
+
+    // 1. Sleek calf taper from knee (y=0.46) down through lower shin (y=0.12)
+    const upperFade = smoothstep(0.46, 0.28, vWorld.y);
+    let pull = 0.22 * upperFade;
+
+    // 2. Eliminate flared 2005 bootcut jeans cuff (y < 0.135) by hugging smoothly to an anatomical dancer ankle
+    //    (rx ~ 3.9cm, front instep rz ~ 4.7cm, back heel rz ~ 4.15cm — strictly clears the 3.6cm inner foot/slipper!)
+    if (vWorld.y < 0.135) {
+      const cuffZone = smoothstep(0.135, 0.082, vWorld.y);
+      const dirX = dx / rad;
+      const dirZ = dz / rad;
+      const targetRx = 0.0385;
+      const targetRz = dz >= 0 ? 0.0475 : 0.0415;
+      const targetR = 1 / Math.hypot(dirX / targetRx, dirZ / targetRz);
+      if (rad > targetR) {
+        const neededPull = (rad - targetR) / rad;
+        // Blend cleanly from shin taper into full fitted ankle cuff so zero bell-bottom flare remains!
+        pull = Math.max(pull, neededPull * (0.25 + 0.68 * cuffZone));
+      }
+      // Gently lift dragging back-heel bootcut cuff overhang (y < 0.056) cleanly up to the satin slipper collar
+      if (vWorld.y < 0.056) {
+        vWorld.y = 0.054 + (vWorld.y - 0.025) * 0.22;
+      }
+    }
+
+    if (pull < 0.005) continue;
+
+    vWorld.x = vClosest.x + dx * (1 - pull);
+    vWorld.z = vClosest.z + dz * (1 - pull);
 
     if (!computeVertexWorldSkinMatrix(bodyMesh, i, skinMat)) continue;
     if (Math.abs(skinMat.determinant()) < 1e-12) continue;
@@ -504,6 +553,7 @@ export function tailorClassicalHeadGeometry(headMesh: THREE.SkinnedMesh): {
   const skinMat = new THREE.Matrix4();
   const invSkinMat = new THREE.Matrix4();
   const vLocal = new THREE.Vector3();
+  const movedMask = new Uint8Array(pos.count);
   let tuckedShellVerts = 0;
 
   for (let i = 0; i < pos.count; i++) {
@@ -552,11 +602,62 @@ export function tailorClassicalHeadGeometry(headMesh: THREE.SkinnedMesh): {
     invSkinMat.copy(skinMat).invert();
     vLocal.copy(v3).applyMatrix4(invSkinMat);
     pos.setXYZ(i, vLocal.x, vLocal.y, vLocal.z);
+    movedMask[i] = 1;
     tuckedShellVerts++;
   }
 
   if (tuckedShellVerts > 0) {
     pos.needsUpdate = true;
+    // Recompute smooth area-weighted vertex normals ONLY on the tucked zero-morph hair vertices
+    // (preserves 100% of facial/morph-target normals untouched while keeping rim lighting silky-smooth!)
+    const nrm = ensureMutableFloatNormal(geom);
+    if (nrm) {
+      const accum = new Float32Array(pos.count * 3);
+      const pA = new THREE.Vector3();
+      const pB = new THREE.Vector3();
+      const pC = new THREE.Vector3();
+      const e1 = new THREE.Vector3();
+      const e2 = new THREE.Vector3();
+      const fn = new THREE.Vector3();
+      for (let i = 0; i < finalIdx.length; i += 3) {
+        const a = finalIdx[i];
+        const b = finalIdx[i + 1];
+        const c = finalIdx[i + 2];
+        if (!movedMask[a] && !movedMask[b] && !movedMask[c]) continue;
+        pA.fromBufferAttribute(pos, a);
+        pB.fromBufferAttribute(pos, b);
+        pC.fromBufferAttribute(pos, c);
+        e1.subVectors(pB, pA);
+        e2.subVectors(pC, pA);
+        fn.crossVectors(e1, e2);
+        if (movedMask[a]) {
+          accum[a * 3] += fn.x;
+          accum[a * 3 + 1] += fn.y;
+          accum[a * 3 + 2] += fn.z;
+        }
+        if (movedMask[b]) {
+          accum[b * 3] += fn.x;
+          accum[b * 3 + 1] += fn.y;
+          accum[b * 3 + 2] += fn.z;
+        }
+        if (movedMask[c]) {
+          accum[c * 3] += fn.x;
+          accum[c * 3 + 1] += fn.y;
+          accum[c * 3 + 2] += fn.z;
+        }
+      }
+      for (let i = 0; i < pos.count; i++) {
+        if (!movedMask[i]) continue;
+        const nx = accum[i * 3];
+        const ny = accum[i * 3 + 1];
+        const nz = accum[i * 3 + 2];
+        const len = Math.hypot(nx, ny, nz);
+        if (len > 1e-6) {
+          nrm.setXYZ(i, nx / len, ny / len, nz / len);
+        }
+      }
+      nrm.needsUpdate = true;
+    }
   }
 
   return { strippedNapeTris, tuckedShellVerts };
@@ -668,10 +769,10 @@ function buildDirectRoughnessTexture(
  * - Ethereal misty celadon-slate (烟青雾黛丝光) tapered dance tights harmonizing smoothly with the gauze skirt hem
  * - Deep 黛青墨缎 soft satin dance slippers with delicate criss-cross elastic instep straps
  */
-function enhanceBodyTexture(sourceTex: THREE.Texture): {
+async function enhanceBodyTexture(sourceTex: THREE.Texture): Promise<{
   colorMap: THREE.CanvasTexture | null;
   roughnessMap: THREE.CanvasTexture | null;
-} {
+}> {
   const prep = createCanvasFromTexture(sourceTex);
   if (!prep) return { colorMap: null, roughnessMap: null };
   const { canvas, ctx, w, h } = prep;
@@ -757,42 +858,49 @@ function enhanceBodyTexture(sourceTex: THREE.Texture): {
     }
   }
 
-  // Pass 1c: O(1) sliding-window separable luminance blur over tunic so elastic smocking & hip-belt crease dissolve cleanly!
-  const smoothLum = new Float32Array(w * h);
-  for (let p = 0, i4 = 0; p < w * h; p++, i4 += 4) {
-    smoothLum[p] = (0.299 * data[i4] + 0.587 * data[i4 + 1] + 0.114 * data[i4 + 2]) * (1 / 255);
-  }
-  const tmpLum = new Float32Array(smoothLum);
-  const blurLum = new Float32Array(smoothLum);
+  // Pass 1c: O(1) sliding-window separable luminance blur strictly over the tunic X band (saves ~70% RAM & CPU!)
   const rad = Math.max(4, Math.round(w * 0.008));
   const xMinT = Math.floor(0.35 * w);
   const xMaxT = Math.ceil(0.65 * w);
-  // Horizontal O(1) sliding-sum pass
+  const bx0 = Math.max(0, xMinT - rad);
+  const bx1 = Math.min(w - 1, xMaxT + rad);
+  const bw = bx1 - bx0 + 1;
+  const tmpLum = new Float32Array(bw * h);
+  const blurLum = new Float32Array(bw * h);
+  const rowLumBuf = new Float32Array(bw);
+  // Horizontal O(1) sliding-sum pass only on tunic rows
   for (let y = 0; y < h; y++) {
     const v = y / h;
     if (!((v > 0.49 && v < 0.84) || v < 0.28)) continue;
-    const rowOff = y * w;
+    const imgRow = y * w;
+    for (let lx = 0; lx < bw; lx++) {
+      const i4 = (imgRow + bx0 + lx) * 4;
+      rowLumBuf[lx] = (0.299 * data[i4] + 0.587 * data[i4 + 1] + 0.114 * data[i4 + 2]) * (1 / 255);
+    }
+    const bRow = y * bw;
     let sum = 0;
     let cnt = 0;
-    const initX0 = Math.max(0, xMinT - rad);
-    const initX1 = Math.min(w - 1, xMinT + rad);
-    for (let nx = initX0; nx <= initX1; nx++) {
-      sum += smoothLum[rowOff + nx];
+    const lxStart = xMinT - bx0;
+    const lxEnd = xMaxT - bx0;
+    const init0 = Math.max(0, lxStart - rad);
+    const init1 = Math.min(bw - 1, lxStart + rad);
+    for (let nx = init0; nx <= init1; nx++) {
+      sum += rowLumBuf[nx];
       cnt++;
     }
-    tmpLum[rowOff + xMinT] = sum / cnt;
-    for (let x = xMinT + 1; x < xMaxT; x++) {
-      const dropX = x - rad - 1;
+    tmpLum[bRow + lxStart] = sum / cnt;
+    for (let lx = lxStart + 1; lx < lxEnd; lx++) {
+      const dropX = lx - rad - 1;
       if (dropX >= 0) {
-        sum -= smoothLum[rowOff + dropX];
+        sum -= rowLumBuf[dropX];
         cnt--;
       }
-      const addX = x + rad;
-      if (addX < w) {
-        sum += smoothLum[rowOff + addX];
+      const addX = lx + rad;
+      if (addX < bw) {
+        sum += rowLumBuf[addX];
         cnt++;
       }
-      tmpLum[rowOff + x] = sum / cnt;
+      tmpLum[bRow + lx] = sum / cnt;
     }
   }
   // Vertical O(1) sliding-sum pass across back-tunic & front-tunic vertical bands
@@ -800,46 +908,56 @@ function enhanceBodyTexture(sourceTex: THREE.Texture): {
     [0, Math.min(h, Math.ceil(0.27 * h))],
     [Math.floor(0.5 * h), Math.min(h, Math.ceil(0.83 * h))],
   ];
+  const lxStart = xMinT - bx0;
+  const lxEnd = xMaxT - bx0;
   for (const [yStart, yEnd] of vBands) {
     if (yStart >= yEnd) continue;
-    for (let x = xMinT; x < xMaxT; x++) {
+    for (let lx = lxStart; lx < lxEnd; lx++) {
       let sum = 0;
       let cnt = 0;
       const initY0 = Math.max(0, yStart - rad);
       const initY1 = Math.min(h - 1, yStart + rad);
       for (let ny = initY0; ny <= initY1; ny++) {
-        sum += tmpLum[ny * w + x];
+        sum += tmpLum[ny * bw + lx];
         cnt++;
       }
-      blurLum[yStart * w + x] = sum / cnt;
+      blurLum[yStart * bw + lx] = sum / cnt;
       for (let y = yStart + 1; y < yEnd; y++) {
         const dropY = y - rad - 1;
         if (dropY >= 0) {
-          sum -= tmpLum[dropY * w + x];
+          sum -= tmpLum[dropY * bw + lx];
           cnt--;
         }
         const addY = y + rad;
         if (addY < h) {
-          sum += tmpLum[addY * w + x];
+          sum += tmpLum[addY * bw + lx];
           cnt++;
         }
-        blurLum[y * w + x] = sum / cnt;
+        blurLum[y * bw + lx] = sum / cnt;
       }
     }
   }
+  await yieldToMain();
 
-  // Pass 2: Full Classical Chinese Dance Practice Couture Restyling
+  // Pass 2: Full Classical Chinese Dance Practice Couture Restyling (chunked yields keep mobile UI responsive!)
+  let prevRy = -1;
   for (let y = 0; y < h; y++) {
+    if (y > 0 && (y & 127) === 0) await yieldToMain();
     const v = y / h;
-    const rRowOff = Math.min(rh - 1, Math.floor((y * rh) / h)) * rw;
+    const ry = Math.min(rh - 1, Math.floor((y * rh) / h));
+    const writeRoughRow = ry !== prevRy;
+    prevRy = ry;
+    const rRowOff = ry * rw;
+    const bRowOff = y * bw;
     for (let x = 0; x < w; x++) {
       const u = x / w;
       const idx = (y * w + x) * 4;
       const r = data[idx];
       const g = data[idx + 1];
       const b = data[idx + 2];
-      const lum = smoothLum[y * w + x];
-      setRoughXY(rRowOff, x, 0.58);
+      const lum = (0.299 * r + 0.587 * g + 0.114 * b) * (1 / 255);
+      const writeRough = writeRoughRow && (x === 0 || rxMap[x] !== rxMap[x - 1]);
+      if (writeRough) setRoughXY(rRowOff, x, 0.58);
 
       // Watertight shoulder-panel UV islands (comp 10/11): unconditionally paint smooth 月白素绉缎 silk
       // including dark UV-edge padding pixels so raised shoulders never show dark flecks in Dark Mode!
@@ -851,27 +969,27 @@ function enhanceBodyTexture(sourceTex: THREE.Texture): {
         data[idx] = clampByte(239 * shShade);
         data[idx + 1] = clampByte(242 * shShade);
         data[idx + 2] = clampByte(240 * shShade);
-        setRoughXY(rRowOff, x, 0.47);
+        if (writeRough) setRoughXY(rRowOff, x, 0.47);
         continue;
       }
 
       // Dedicated pants UV islands (100% exclusively leg vertices Y=0.028..0.940):
       // Paint unconditionally (including dark ankle crease shadows & UV padding) into flawless
-      // silk-matte 烟青雾黛 classical dance tights harmonizing effortlessly with the 烟黛青 chiffon hem!
+      // silk-matte 烟青黛雾 classical dance tights harmonizing effortlessly with the 烟黛青 chiffon hem!
       const inPantsIsland = v > 0.585 && (u < 0.305 || u > 0.695);
       if (inPantsIsland) {
         const legV = smoothstep(0.61, 0.96, v);
-        // Ultra-smooth sculptural tone (suppresses 2005 jeans knee/ankle wrinkles completely while keeping 3D rounding!)
+        // Ultra-smooth sculptural silk-matte tone (completely erases 2005 jeans knee/calf wrinkles!)
         const toneShade =
-          lum > 0.02 ? 0.94 + Math.max(-0.06, Math.min(0.08, (lum - 0.16) * 0.24)) : 0.94;
-        // Ethereal misty celadon-pearl (#8C9AA6) under sheer skirt -> sleek smoky indigo-slate (#4E5E6E) at calf & ankle
-        const tightR = (140 * (1 - legV) + 78 * legV) * toneShade;
-        const tightG = (154 * (1 - legV) + 94 * legV) * toneShade;
-        const tightB = (166 * (1 - legV) + 110 * legV) * toneShade;
+          lum > 0.02 ? 0.95 + Math.max(-0.04, Math.min(0.06, (lum - 0.16) * 0.16)) : 0.95;
+        // Ethereal misty celadon-pearl (#8897A3) under sheer skirt -> sleek smoke-indigo (#455362) at slender ankle
+        const tightR = (136 * (1 - legV) + 69 * legV) * toneShade;
+        const tightG = (151 * (1 - legV) + 83 * legV) * toneShade;
+        const tightB = (163 * (1 - legV) + 98 * legV) * toneShade;
         data[idx] = clampByte(tightR);
         data[idx + 1] = clampByte(tightG);
         data[idx + 2] = clampByte(tightB);
-        setRoughXY(rRowOff, x, 0.6);
+        if (writeRough) setRoughXY(rRowOff, x, 0.58);
         continue;
       }
 
@@ -895,17 +1013,18 @@ function enhanceBodyTexture(sourceTex: THREE.Texture): {
           data[idx] = clampByte(r * (1 - purpleWeight) + 52 * s * purpleWeight);
           data[idx + 1] = clampByte(g * (1 - purpleWeight) + 62 * s * purpleWeight);
           data[idx + 2] = clampByte(b * (1 - purpleWeight) + 74 * s * purpleWeight);
-          setRoughXY(rRowOff, x, 0.46);
+          if (writeRough) setRoughXY(rRowOff, x, 0.46);
           continue;
         }
 
         // Suppress high-frequency horizontal elastic smocking & low-rise belt crease by blending strongly with blurred luminance
         const inFrontChestSmock = u > 0.35 && u < 0.65 && v > 0.51 && v < 0.74;
         const inBackChestSmock = u > 0.35 && u < 0.65 && v > 0.08 && v < 0.27;
+        const bLum = x >= xMinT && x < xMaxT ? blurLum[bRowOff + (x - bx0)] : lum;
         const softL =
           inFrontChestSmock || inBackChestSmock
-            ? lum * 0.14 + blurLum[y * w + x] * 0.86
-            : lum * 0.4 + blurLum[y * w + x] * 0.6;
+            ? lum * 0.14 + bLum * 0.86
+            : lum * 0.4 + bLum * 0.6;
         const foldShade = Math.max(0.76, Math.min(1.04, 0.82 + (softL - 0.22) * 0.48));
 
         // Seamless transition directly behind our high-waist silk sash (v=0.668 front, v=0.136 back)
@@ -921,9 +1040,9 @@ function enhanceBodyTexture(sourceTex: THREE.Texture): {
         const distFromMidU = Math.abs(u - 0.5);
         const sideContour = smoothstep(0.065, 0.145, distFromMidU) * 0.14;
 
-        let baseR = 240 * (1 - belowWaistTights) + 142 * belowWaistTights;
-        let baseG = 243 * (1 - belowWaistTights) + 156 * belowWaistTights;
-        let baseB = 241 * (1 - belowWaistTights) + 168 * belowWaistTights;
+        let baseR = 240 * (1 - belowWaistTights) + 138 * belowWaistTights;
+        let baseG = 243 * (1 - belowWaistTights) + 153 * belowWaistTights;
+        let baseB = 241 * (1 - belowWaistTights) + 165 * belowWaistTights;
 
         // Apply delicate hourglass celadon shading on bodice flanks (above waist only)
         if (belowWaistTights < 0.5) {
@@ -1003,7 +1122,7 @@ function enhanceBodyTexture(sourceTex: THREE.Texture): {
         data[idx] = clampByte(r * (1 - purpleWeight) + targetR * purpleWeight);
         data[idx + 1] = clampByte(g * (1 - purpleWeight) + targetG * purpleWeight);
         data[idx + 2] = clampByte(b * (1 - purpleWeight) + targetB * purpleWeight);
-        setRoughXY(rRowOff, x, targetRough);
+        if (writeRough) setRoughXY(rRowOff, x, targetRough);
         continue;
       }
 
@@ -1012,18 +1131,18 @@ function enhanceBodyTexture(sourceTex: THREE.Texture): {
       const inShoesZone = v < 0.22 && ((u > 0.16 && u < 0.31) || (u > 0.69 && u < 0.84));
       if ((inPantsBorder || inShoesZone) && lum < 0.44 && sat < 0.4) {
         if (inPantsBorder) {
-          const toneShade = 0.94 + Math.max(-0.06, Math.min(0.08, (lum - 0.16) * 0.24));
-          data[idx] = clampByte(140 * toneShade);
-          data[idx + 1] = clampByte(154 * toneShade);
-          data[idx + 2] = clampByte(166 * toneShade);
-          setRoughXY(rRowOff, x, 0.6);
+          const toneShade = 0.95 + Math.max(-0.04, Math.min(0.06, (lum - 0.16) * 0.16));
+          data[idx] = clampByte(136 * toneShade);
+          data[idx + 1] = clampByte(151 * toneShade);
+          data[idx + 2] = clampByte(163 * toneShade);
+          if (writeRough) setRoughXY(rRowOff, x, 0.58);
         } else {
           // Refined deep 黛青墨缎 satin dance slippers (gracefully anchoring the slender misty-slate ankles)
           const shoeShade = Math.max(0.7, Math.min(1.18, 0.78 + lum * 0.72));
           data[idx] = clampByte(44 * shoeShade);
           data[idx + 1] = clampByte(52 * shoeShade);
           data[idx + 2] = clampByte(62 * shoeShade);
-          setRoughXY(rRowOff, x, 0.46);
+          if (writeRough) setRoughXY(rRowOff, x, 0.46);
         }
         continue;
       }
@@ -1037,19 +1156,15 @@ function enhanceBodyTexture(sourceTex: THREE.Texture): {
           let skinRough = 0.54;
 
           // Classical Chinese Couture Cross-Collar Wrap Bodice (交领右衽月白丝绸 + 7分青瓷薄纱袖)!
-          // Continues the 月白 silk bodice seamlessly over upper chest, collarbones, shoulders, and upper back
-          // (100% erasing the old horizontal tank-top line, baked strap shadows, and dark back-of-neck hair shadow!),
-          // leaving ONLY an elegant slender V-collar opening at the throat & graceful shallow nape neckline!
           const inUpperYokeArm = v > 0.262 && v < 0.532;
           if (inUpperYokeArm) {
             const absDU = Math.abs(u - 0.5);
 
-            // Lift baked-in shoulder strap shadows & upper-back hair-shadow triangle cleanly before draping silk
-            const inBakedShadow =
-              (v > 0.27 && v < 0.52 && ((u > 0.385 && u < 0.455) || (u > 0.545 && u < 0.615))) ||
-              (v > 0.29 && v < 0.41 && absDU < 0.065);
-            if (inBakedShadow && lum < 0.62) {
-              const lift = smoothstep(0.62, 0.32, lum) * 0.62;
+            // Lift baked-in shoulder strap shadows & upper-back nape hair-shadow triangle cleanly before draping silk
+            const inNapeTriangle = v > 0.29 && v < 0.415 && absDU < 0.068;
+            const inStrapShadow = v > 0.27 && v < 0.52 && ((u > 0.385 && u < 0.455) || (u > 0.545 && u < 0.615));
+            if ((inNapeTriangle || inStrapShadow) && lum < 0.64) {
+              const lift = smoothstep(0.64, 0.3, lum) * (inNapeTriangle ? 0.8 : 0.62);
               sr = clampByte(sr + (232 - sr) * lift);
               sg = clampByte(sg + (200 - sg) * lift);
               sb = clampByte(sb + (180 - sb) * lift);
@@ -1079,18 +1194,14 @@ function enhanceBodyTexture(sourceTex: THREE.Texture): {
             // Sleeve mask: continuous silk bodice over shoulders -> airy sheer 7分薄纱袖 -> smooth fade below elbow
             const sleeveMask = 1 - smoothstep(0.282, 0.355, absDU);
             if (sleeveMask > 0.01 && neckFabricMask > 0.01) {
-              // Solid luminous 月白素绉缎 over chest/upper-back/shoulder-caps (absDU < 0.13),
-              // transitioning smoothly into sheer misty 青瓷薄纱 sleeves down the arms!
               const shoulderToSleeve = smoothstep(0.095, 0.175, absDU);
               const armDist = smoothstep(0.14, 0.34, absDU);
 
-              // Subtle luminance shading so silk drapes softly with collarbone/deltoid contours
               const softShade = Math.max(0.84, Math.min(1.03, 0.88 + (lum - 0.35) * 0.28));
               const silkR = (239 * (1 - armDist) + 206 * armDist) * softShade;
               const silkG = (242 * (1 - armDist) + 224 * armDist) * softShade;
               const silkB = (240 * (1 - armDist) + 230 * armDist) * softShade;
 
-              // Opaque ~93% silk crepe on bodice/shoulders -> delicate ~46% sheer organza on sleeves!
               const baseOpacity = 0.94 * (1 - shoulderToSleeve) + (0.48 - armDist * 0.12) * shoulderToSleeve;
               const fabricOpacity = baseOpacity * sleeveMask * neckFabricMask;
               sr = clampByte(sr * (1 - fabricOpacity) + silkR * fabricOpacity);
@@ -1098,7 +1209,6 @@ function enhanceBodyTexture(sourceTex: THREE.Texture): {
               sb = clampByte(sb * (1 - fabricOpacity) + silkB * fabricOpacity);
               skinRough = 0.54 - fabricOpacity * 0.07;
 
-              // Crisp 烟黛青 + champagne-gold classical 交领 V-neck & back neckline piping
               if (neckPipingBand > 0.05 && absDU < 0.09) {
                 const pw = neckPipingBand * 0.92;
                 sr = clampByte(sr * (1 - pw) + 96 * softShade * pw);
@@ -1138,7 +1248,7 @@ function enhanceBodyTexture(sourceTex: THREE.Texture): {
           data[idx] = sr;
           data[idx + 1] = sg;
           data[idx + 2] = sb;
-          setRoughXY(rRowOff, x, skinRough);
+          if (writeRough) setRoughXY(rRowOff, x, skinRough);
         }
       }
     }
@@ -1157,14 +1267,15 @@ function enhanceBodyTexture(sourceTex: THREE.Texture): {
  * right wrist bracelet ridge, and floral tattoo outline) never embosses through our smooth
  * silk crepe Chinese bodice, sleek dance tights, and porcelain wrist skin.
  */
-function enhanceBodyNormalMap(sourceTex: THREE.Texture): THREE.CanvasTexture | null {
-  const prep = createCanvasFromTexture(sourceTex, isMobileViewport() ? 768 : 1024);
+async function enhanceBodyNormalMap(sourceTex: THREE.Texture): Promise<THREE.CanvasTexture | null> {
+  const prep = createCanvasFromTexture(sourceTex, isMobileViewport() ? 512 : 1024);
   if (!prep) return null;
   const { canvas, ctx, w, h } = prep;
   const imgData = ctx.getImageData(0, 0, w, h);
   const data = imgData.data;
 
   for (let y = 0; y < h; y++) {
+    if (y > 0 && (y & 127) === 0) await yieldToMain();
     const v = y / h;
     for (let x = 0; x < w; x++) {
       const u = x / w;
@@ -1212,17 +1323,17 @@ function enhanceBodyNormalMap(sourceTex: THREE.Texture): THREE.CanvasTexture | n
 /**
  * Portrait-grade facial beauty retouching for Rocketbox Female_Adult_03 head texture:
  * - Edge-preserving skin refinement (removes noisy 2005 scan blotches while keeping realistic pores/edges)
- * - Luminous warm porcelain-ivory skin tone harmonized seamlessly with the body neck seam
+ * - Luminous warm porcelain-ivory skin tone harmonized seamlessly with the body neck seam (front & back!)
  * - Soft sculpted classical willow-leaf eyebrows (远山含黛柳叶眉)
  * - Warm velvety peach-apricot eyeshadow replacing frosted lavender + refined ebony upper tightliner
  * - Soulful East Asian deep chestnut-obsidian eyes with crisp limbal ring, warm lower amber glow & glossy cornea
  * - Dewy coral-rose classical gradient lips (温润豆沙珊瑚唇) + subtle swept peach-blossom cheek warmth
  * - Silky ink-espresso scalp hair unified with our 3D sculpted classical dancer chignon bun
  */
-function enhanceHeadTexture(sourceTex: THREE.Texture): {
+async function enhanceHeadTexture(sourceTex: THREE.Texture): Promise<{
   colorMap: THREE.CanvasTexture | null;
   roughnessMap: THREE.CanvasTexture | null;
-} {
+}> {
   const prep = createCanvasFromTexture(sourceTex);
   if (!prep) return { colorMap: null, roughnessMap: null };
   const { canvas, ctx, w, h } = prep;
@@ -1230,8 +1341,7 @@ function enhanceHeadTexture(sourceTex: THREE.Texture): {
   const data = imgData.data;
 
   // Fast edge-preserving bilateral-like skin smoothing on facial skin only (reduces blotchy scan grain!)
-  // Uses a precomputed exp LUT + 3x3 stepped neighborhood (~4x faster on mobile CPUs, zero visible blockiness!)
-  const origCopy = new Uint8ClampedArray(data);
+  // Copies ONLY the small face bounding box (~13% of canvas) instead of the entire 9.4 MB image!
   const expLut = new Float32Array(781);
   for (let d = 0; d <= 780; d++) {
     expLut[d] = Math.exp(-d / 420);
@@ -1241,83 +1351,121 @@ function enhanceHeadTexture(sourceTex: THREE.Texture): {
   const fY0 = Math.floor(0.18 * h);
   const fY1 = Math.ceil(0.54 * h);
   const step = Math.max(1, Math.round(w / 460));
+  const cX0 = Math.max(0, fX0 - step);
+  const cX1 = Math.min(w - 1, fX1 + step);
+  const cY0 = Math.max(0, fY0 - step);
+  const cY1 = Math.min(h - 1, fY1 + step);
+  const cw = cX1 - cX0 + 1;
+  const ch = cY1 - cY0 + 1;
+  const faceCopy = new Uint8ClampedArray(cw * ch * 4);
+  for (let y = cY0; y <= cY1; y++) {
+    const srcStart = (y * w + cX0) * 4;
+    faceCopy.set(data.subarray(srcStart, srcStart + cw * 4), (y - cY0) * cw * 4);
+  }
+
   for (let y = fY0; y <= fY1; y++) {
+    if ((y - fY0) > 0 && ((y - fY0) & 127) === 0) await yieldToMain();
     const v = y / h;
     for (let x = fX0; x <= fX1; x++) {
       const u = x / w;
-      // Preserve crisp eye sockets, brows, nostrils, and lips untouched by smoothing
       const inEyes = v > 0.22 && v < 0.305 && ((u > 0.385 && u < 0.478) || (u > 0.522 && u < 0.615));
       const inLips = v > 0.38 && v < 0.432 && u > 0.44 && u < 0.56;
       const inNostrils = v > 0.335 && v < 0.368 && u > 0.468 && u < 0.532;
       if (inEyes || inLips || inNostrils) continue;
 
-      const idx = (y * w + x) * 4;
-      const r0 = origCopy[idx];
-      const g0 = origCopy[idx + 1];
-      const b0 = origCopy[idx + 2];
+      const fIdx = ((y - cY0) * cw + (x - cX0)) * 4;
+      const r0 = faceCopy[fIdx];
+      const g0 = faceCopy[fIdx + 1];
+      const b0 = faceCopy[fIdx + 2];
       let sr = r0;
       let sg = g0;
       let sb = b0;
       let wSum = 1;
       for (let dy = -step; dy <= step; dy += step) {
         const ny = y + dy;
-        if (ny < 0 || ny >= h) continue;
+        if (ny < cY0 || ny > cY1) continue;
+        const nRow = (ny - cY0) * cw;
         for (let dx = -step; dx <= step; dx += step) {
           if (dx === 0 && dy === 0) continue;
           const nx = x + dx;
-          if (nx < 0 || nx >= w) continue;
-          const nIdx = (ny * w + nx) * 4;
-          const dr = origCopy[nIdx] - r0;
-          const dg = origCopy[nIdx + 1] - g0;
-          const db = origCopy[nIdx + 2] - b0;
+          if (nx < cX0 || nx > cX1) continue;
+          const nIdx = (nRow + (nx - cX0)) * 4;
+          const dr = faceCopy[nIdx] - r0;
+          const dg = faceCopy[nIdx + 1] - g0;
+          const db = faceCopy[nIdx + 2] - b0;
           const colorDistSq = dr * dr + dg * dg + db * db;
           if (colorDistSq <= 780) {
             const wt = expLut[colorDistSq];
-            sr += origCopy[nIdx] * wt;
-            sg += origCopy[nIdx + 1] * wt;
-            sb += origCopy[nIdx + 2] * wt;
+            sr += faceCopy[nIdx] * wt;
+            sg += faceCopy[nIdx + 1] * wt;
+            sb += faceCopy[nIdx + 2] * wt;
             wSum += wt;
           }
         }
       }
+      const idx = (y * w + x) * 4;
       data[idx] = clampByte(r0 * 0.62 + (sr / wSum) * 0.38);
       data[idx + 1] = clampByte(g0 * 0.62 + (sg / wSum) * 0.38);
       data[idx + 2] = clampByte(b0 * 0.62 + (sb / wSum) * 0.38);
     }
   }
+  await yieldToMain();
 
-  // Clean choppy bob nape hair fringe painted onto lower back-of-neck skin (v in 0.445..0.59, u < 0.31 or u > 0.69)
-  // Sample clean warm neck-skin reference tone at (u=0.50, v=0.585)
-  const refNeckIdx = (Math.floor(0.585 * h) * w + Math.floor(0.5 * w)) * 4;
-  const neckRefR = origCopy[refNeckIdx] || 184;
-  const neckRefG = origCopy[refNeckIdx + 1] || 138;
-  const neckRefB = origCopy[refNeckIdx + 2] || 110;
-  for (let y = Math.floor(0.445 * h); y <= Math.ceil(0.605 * h); y++) {
+  // Clean ENTIRE rear nape skin (v in 0.465..0.665, u < 0.33 or u > 0.67) — removes ALL muddy brown
+  // painted bob-hair fringe AND dark lower-nape collar shadows right down to the body neck seam (v~0.64)!
+  let refRSum = 0;
+  let refGSum = 0;
+  let refBSum = 0;
+  let refCnt = 0;
+  const rx0 = Math.floor(0.46 * w);
+  const rx1 = Math.ceil(0.54 * w);
+  const ry0 = Math.floor(0.555 * h);
+  const ry1 = Math.ceil(0.605 * h);
+  for (let y = ry0; y <= ry1; y += 2) {
+    for (let x = rx0; x <= rx1; x += 2) {
+      const i4 = (y * w + x) * 4;
+      const lum = (0.299 * data[i4] + 0.587 * data[i4 + 1] + 0.114 * data[i4 + 2]) * (1 / 255);
+      if (lum > 0.42) {
+        refRSum += data[i4];
+        refGSum += data[i4 + 1];
+        refBSum += data[i4 + 2];
+        refCnt++;
+      }
+    }
+  }
+  const neckRefR = refCnt > 0 ? refRSum / refCnt : 192;
+  const neckRefG = refCnt > 0 ? refGSum / refCnt : 148;
+  const neckRefB = refCnt > 0 ? refBSum / refCnt : 122;
+
+  const napeY0 = Math.floor(0.462 * h);
+  const napeY1 = Math.min(h - 1, Math.ceil(0.672 * h));
+  for (let y = napeY0; y <= napeY1; y++) {
     const v = y / h;
-    // Soft pulled-up classical rear hairline arching cleanly above the nape!
-    const napeMaskY = smoothstep(0.455, 0.505, v) * (1 - smoothstep(0.585, 0.61, v));
+    // Smooth classical pulled-up rear hairline arch at v~0.475 extending seamlessly all the way to collar seam v=0.655!
+    const napeMaskY = smoothstep(0.465, 0.502, v) * (1 - smoothstep(0.652, 0.672, v));
     if (napeMaskY < 0.01) continue;
     for (let x = 0; x < w; x++) {
       const u = x / w;
-      if (u > 0.31 && u < 0.69) continue;
-      const napeMaskU = u <= 0.31 ? 1 - smoothstep(0.24, 0.31, u) : smoothstep(0.69, 0.76, u);
+      if (u > 0.335 && u < 0.665) continue;
+      const napeMaskU = u <= 0.335 ? 1 - smoothstep(0.245, 0.335, u) : smoothstep(0.665, 0.755, u);
       const idx = (y * w + x) * 4;
       const r0 = data[idx];
       const g0 = data[idx + 1];
       const b0 = data[idx + 2];
-      const lum0 = (0.299 * r0 + 0.587 * g0 + 0.114 * b0) / 255;
-      // Only replace dark bob hair tendrils hanging onto the bare back of neck
-      if (lum0 < 0.36 && lum0 > 0.012) {
-        const hairDark = smoothstep(0.36, 0.16, lum0);
-        const wNape = napeMaskY * napeMaskU * hairDark;
-        // Gently preserve subtle vertical neck-muscle shading while replacing dark brown fringe
-        const shade = 0.88 + 0.12 * smoothstep(0.46, 0.57, v);
-        data[idx] = clampByte(r0 * (1 - wNape) + neckRefR * shade * wNape);
-        data[idx + 1] = clampByte(g0 * (1 - wNape) + neckRefG * shade * wNape);
-        data[idx + 2] = clampByte(b0 * (1 - wNape) + neckRefB * shade * wNape);
-      }
+      const lum0 = (0.299 * r0 + 0.587 * g0 + 0.114 * b0) * (1 / 255);
+      if (lum0 < 0.012) continue;
+      // Clean BOTH dark hair tendrils AND muddy medium-brown painted hair shadows across the whole rear nape!
+      const shadowOrHair = smoothstep(0.68, 0.32, lum0);
+      const wNape = napeMaskY * napeMaskU * Math.max(0.76 * smoothstep(0.495, 0.54, v), shadowOrHair);
+      if (wNape < 0.01) continue;
+      // Subtle sculpted vertical nape-muscle warmth so back of swan neck reads lifelike & seamless with body collar
+      const shade = 0.91 + 0.09 * smoothstep(0.48, 0.63, v);
+      data[idx] = clampByte(r0 * (1 - wNape) + neckRefR * shade * wNape);
+      data[idx + 1] = clampByte(g0 * (1 - wNape) + neckRefG * shade * wNape);
+      data[idx + 2] = clampByte(b0 * (1 - wNape) + neckRefB * shade * wNape);
     }
   }
+  await yieldToMain();
 
   // Compact 512x512 roughness target written directly with zero full-res allocation
   const rw = Math.min(512, w);
@@ -1336,9 +1484,14 @@ function enhanceHeadTexture(sourceTex: THREE.Texture): {
     rData[rIdx + 3] = 255;
   };
 
+  let prevRy = -1;
   for (let y = 0; y < h; y++) {
+    if (y > 0 && (y & 127) === 0) await yieldToMain();
     const v = y / h;
-    const rRowOff = Math.min(rh - 1, Math.floor((y * rh) / h)) * rw;
+    const ry = Math.min(rh - 1, Math.floor((y * rh) / h));
+    const writeRoughRow = ry !== prevRy;
+    prevRy = ry;
+    const rRowOff = ry * rw;
     for (let x = 0; x < w; x++) {
       const u = x / w;
       const idx = (y * w + x) * 4;
@@ -1346,7 +1499,8 @@ function enhanceHeadTexture(sourceTex: THREE.Texture): {
       let g = data[idx + 1];
       let b = data[idx + 2];
       const lum = (0.299 * r + 0.587 * g + 0.114 * b) * (1 / 255);
-      setRoughXY(rRowOff, x, 0.64);
+      const writeRough = writeRoughRow && (x === 0 || rxMap[x] !== rxMap[x - 1]);
+      if (writeRough) setRoughXY(rRowOff, x, 0.64);
       if (lum < 0.015) continue;
 
       computeHueSat(r, g, b);
@@ -1391,7 +1545,7 @@ function enhanceHeadTexture(sourceTex: THREE.Texture): {
         data[idx] = r;
         data[idx + 1] = g;
         data[idx + 2] = b;
-        setRoughXY(rRowOff, x, 0.04); // sparkling moist cornea catchlights!
+        if (writeRough) setRoughXY(rRowOff, x, 0.04); // sparkling moist cornea catchlights!
         continue;
       }
 
@@ -1455,7 +1609,7 @@ function enhanceHeadTexture(sourceTex: THREE.Texture): {
           data[idx] = clampByte(r * scaleR);
           data[idx + 1] = clampByte(g * scaleG);
           data[idx + 2] = clampByte(b * scaleB);
-          setRoughXY(rRowOff, x, 0.58);
+          if (writeRough) setRoughXY(rRowOff, x, 0.58);
           continue;
         }
       }
@@ -1466,7 +1620,7 @@ function enhanceHeadTexture(sourceTex: THREE.Texture): {
         r = SKIN_LUT_R[r];
         g = SKIN_LUT_G[g];
         b = SKIN_LUT_B[b];
-        setRoughXY(rRowOff, x, 0.54);
+        if (writeRough) setRoughXY(rRowOff, x, 0.54);
 
         // 4a. Gently refine & define classical softly arched willow-leaf eyebrows (远山含黛柳叶眉)
         const inLBrow = u > 0.382 && u < 0.474 && v > 0.22 && v < 0.246;
@@ -1479,7 +1633,7 @@ function enhanceHeadTexture(sourceTex: THREE.Texture): {
             r = clampByte(r * (1 - bw) + 46 * bw);
             g = clampByte(g * (1 - bw) + 36 * bw);
             b = clampByte(b * (1 - bw) + 33 * bw);
-            setRoughXY(rRowOff, x, 0.64);
+            if (writeRough) setRoughXY(rRowOff, x, 0.64);
           }
         }
 
@@ -1501,7 +1655,7 @@ function enhanceHeadTexture(sourceTex: THREE.Texture): {
           r = clampByte(r + (250 - r) * nh);
           g = clampByte(g + (228 - g) * nh);
           b = clampByte(b + (212 - b) * nh);
-          setRoughXY(rRowOff, x, 0.46);
+          if (writeRough) setRoughXY(rRowOff, x, 0.46);
         }
         // Whisper-soft lateral nose-bridge contour shadow so nose never flattens under studio fill
         const dLNoseSh = Math.hypot((u - 0.478) / 0.011, (v - 0.316) / 0.034);
@@ -1529,7 +1683,7 @@ function enhanceHeadTexture(sourceTex: THREE.Texture): {
           r = clampByte(r * (1 - 0.54 * wLip) + 216 * (0.54 * wLip));
           g = clampByte(g * (1 - 0.6 * wLip) + 84 * (0.6 * wLip));
           b = clampByte(b * (1 - 0.62 * wLip) + 92 * (0.62 * wLip));
-          setRoughXY(rRowOff, x, 0.52 - 0.3 * wLip); // luminous hydrated satin lips!
+          if (writeRough) setRoughXY(rRowOff, x, 0.52 - 0.3 * wLip); // luminous hydrated satin lips!
         }
 
         // 4e. Delicate swept peach-blossom studio blush on high cheekbones (微醺桃腮)
@@ -1566,14 +1720,15 @@ function enhanceHeadTexture(sourceTex: THREE.Texture): {
  * - Deepens outer hair strands cleanly to match the silky ink-espresso scalp & classical chignon bun seamlessly
  * - Preserves exact delicate alpha channel for wispy bangs, temple framing, and crisp eyelashes
  */
-function enhanceOpacityTexture(sourceTex: THREE.Texture): THREE.CanvasTexture | null {
-  const prep = createCanvasFromTexture(sourceTex, isMobileViewport() ? 768 : 1024);
+async function enhanceOpacityTexture(sourceTex: THREE.Texture): Promise<THREE.CanvasTexture | null> {
+  const prep = createCanvasFromTexture(sourceTex, isMobileViewport() ? 512 : 1024);
   if (!prep) return null;
   const { canvas, ctx, w, h } = prep;
   const imgData = ctx.getImageData(0, 0, w, h);
   const data = imgData.data;
 
   for (let y = 0; y < h; y++) {
+    if (y > 0 && (y & 127) === 0) await yieldToMain();
     const v = y / h;
     for (let x = 0; x < w; x++) {
       const u = x / w;
@@ -1645,26 +1800,29 @@ async function loadCachedDancerAsset(): Promise<CachedDancerAsset> {
           stripWristBraceletTriangles(sm.geometry);
           stripCasualCostumeOverlayTriangles(sm.geometry);
           taperDanceLeggingsGeometry(sm);
+          await yieldToMain();
           if (!enhancedBodyMap) {
-            const res = enhanceBodyTexture(mat.map!);
+            const res = await enhanceBodyTexture(mat.map!);
             enhancedBodyMap = res.colorMap;
             bodyRoughnessMap = res.roughnessMap;
           }
           await yieldToMain();
           if (!enhancedBodyNormalMap && mat.normalMap) {
-            enhancedBodyNormalMap = enhanceBodyNormalMap(mat.normalMap);
+            enhancedBodyNormalMap = await enhanceBodyNormalMap(mat.normalMap);
           }
         } else if (mname.includes('head')) {
           tailorClassicalHeadGeometry(sm);
+          await yieldToMain();
           if (!enhancedHeadMap) {
-            const res = enhanceHeadTexture(mat.map!);
+            const res = await enhanceHeadTexture(mat.map!);
             enhancedHeadMap = res.colorMap;
             headRoughnessMap = res.roughnessMap;
           }
         } else if (mname.includes('opacity')) {
           trimLowBobHairCards(sm);
+          await yieldToMain();
           if (!enhancedOpacityMap) {
-            enhancedOpacityMap = enhanceOpacityTexture(mat.map!);
+            enhancedOpacityMap = await enhanceOpacityTexture(mat.map!);
           }
         }
         if (i < meshesToProcess.length - 1) {

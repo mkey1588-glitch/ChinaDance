@@ -361,6 +361,36 @@ describe('retargetBip01: Chinese dance hand shapes & 64-motion grounding stress 
       expect(eyelashVerts).toBeGreaterThan(100);
     });
 
+    // Verify sleek tapered dance tights with ZERO bell-bottom ankle cuff flare (y in 0.04..0.10: maxR < 5.2cm, no heel drag < 4.5cm)
+    gltf.scene.traverse((o) => {
+      const sm = o as THREE.SkinnedMesh;
+      if (!sm.isSkinnedMesh) return;
+      const mname = ((sm.material as THREE.Material)?.name || '').toLowerCase();
+      if (!mname.includes('body')) return;
+      const pos = sm.geometry.getAttribute('position');
+      const uv = sm.geometry.getAttribute('uv');
+      const lFootBone = sm.skeleton.bones.find((b) => b.name === 'Bip01_L_Foot')!;
+      const pLF = new THREE.Vector3();
+      lFootBone.getWorldPosition(pLF);
+      const vTmp = new THREE.Vector3();
+      let maxAnkleR = 0;
+      let minPantsY = Infinity;
+      for (let i = 0; i < pos.count; i++) {
+        const u = uv.getX(i);
+        const v = uv.getY(i);
+        if (!(u > 0.695 && v > 0.6)) continue;
+        vTmp.fromBufferAttribute(pos, i);
+        sm.applyBoneTransform(i, vTmp);
+        vTmp.applyMatrix4(sm.matrixWorld);
+        if (vTmp.y < minPantsY) minPantsY = vTmp.y;
+        if (vTmp.y >= 0.04 && vTmp.y <= 0.1) {
+          maxAnkleR = Math.max(maxAnkleR, Math.hypot(vTmp.x - pLF.x, vTmp.z - pLF.z));
+        }
+      }
+      expect(maxAnkleR, 'zero bell-bottom ankle cuff flare').toBeLessThan(0.052);
+      expect(minPantsY, 'zero floor-dragging heel cuff').toBeGreaterThan(0.048);
+    });
+
     // Crucial invariant: every skinned vertex stays cleanly within realistic human body bounds (zero exploded spikes!)
     const v3 = new THREE.Vector3();
     gltf.scene.traverse((o) => {
@@ -685,9 +715,10 @@ describe('livingMotion: natural breathing, follow-through, blinking & gaze bound
     expect(state.rFingerWave).toBe(0);
   });
 
-  it('keeps upper skirt rings continuous without inversion across all 64 motions (jx-tanhai, dh-fantanpipa, sy-yaobi, etc.)', () => {
+  it('keeps ALL skirt rings (0..10) continuous without kite spikes and waist streamers free of U-hooks across all 64 motions', () => {
     const costume = createDancerCostumeRig(rig, false);
     const cols = 52;
+    const rings = 11;
     for (const motion of allMotions) {
       for (let s = 0; s <= 8; s++) {
         const t = (motion.beats * s) / 8;
@@ -695,7 +726,7 @@ describe('livingMotion: natural breathing, follow-through, blinking & gaze bound
         costume.update(rig, 0, 0);
         const outer = costume.worldGroup.getObjectByName('ClassicalGauzeSkirtOuter') as THREE.Mesh;
         const pos = outer.geometry.getAttribute('position');
-        for (let r = 0; r < 4; r++) {
+        for (let r = 0; r < rings; r++) {
           for (let c = 0; c < cols; c++) {
             const i0 = r * (cols + 1) + c;
             const i1 = (r + 1) * (cols + 1) + c;
@@ -704,7 +735,19 @@ describe('livingMotion: natural breathing, follow-through, blinking & gaze bound
               pos.getY(i1) - pos.getY(i0),
               pos.getZ(i1) - pos.getZ(i0),
             );
-            expect(step, `${motion.id}@${t.toFixed(2)} r=${r} c=${c}`).toBeLessThan(0.13);
+            expect(step, `${motion.id}@${t.toFixed(2)} r=${r} c=${c}`).toBeLessThan(0.11);
+          }
+        }
+        // Waist streamers must cascade monotonically downward (zero upward U-hooks on deep lunges like fk-hgd-fengliu!)
+        for (const sn of ['WaistStreamerA', 'WaistStreamerB']) {
+          const sm = costume.worldGroup.getObjectByName(sn) as THREE.Mesh;
+          const sp = sm.geometry.getAttribute('position');
+          for (let i = 1; i < 14; i++) {
+            const yPrev = (sp.getY((i - 1) * 2) + sp.getY((i - 1) * 2 + 1)) * 0.5;
+            const yCur = (sp.getY(i * 2) + sp.getY(i * 2 + 1)) * 0.5;
+            if (yPrev > 0.1) {
+              expect(yCur, `${motion.id}@${t.toFixed(2)} ${sn} seg ${i}`).toBeLessThanOrEqual(yPrev + 0.005);
+            }
           }
         }
       }
@@ -712,7 +755,7 @@ describe('livingMotion: natural breathing, follow-through, blinking & gaze bound
     costume.dispose();
   });
 
-  it('drapes water-sleeves smoothly without upward butterfly-wing flings or polyline kinks', () => {
+  it('drapes water-sleeves smoothly without upward butterfly-wing flings, low-FPS spikes, centerline snaps, or polyline kinks', () => {
     const simN = 18;
     const renderN = 44;
     const pts = Array.from({ length: simN }, () => new THREE.Vector3());
@@ -721,27 +764,44 @@ describe('livingMotion: natural breathing, follow-through, blinking & gaze bound
     const tmpPts = Array.from({ length: simN }, () => new THREE.Vector3());
     const smoothPts = Array.from({ length: renderN }, () => new THREE.Vector3());
 
-    // 1. Initialize at raised shoulder-level wrist (like sy-tichen lift) then drop rapidly to hip level
-    const head = new THREE.Vector3(0.45, 1.32, 0.12);
-    let init = stepWaterSleeveSimulation(pts, prevPts, head, 0.016, 0, false);
-    expect(init).toBe(true);
+    // 1. Initialize at raised shoulder-level wrist (like sy-tichen lift) then drop rapidly to hip level at BOTH 60fps & 15fps
+    for (const fps of [60, 15] as const) {
+      const dt = 1 / fps;
+      const frames = Math.round(0.55 * fps);
+      const head = new THREE.Vector3(0.45, 1.32, 0.12);
+      let init = stepWaterSleeveSimulation(pts, prevPts, head, dt, 0, false, 1);
+      expect(init).toBe(true);
 
-    // Rapid downward drop over 0.55s (35 frames) — sleeves must NEVER fling high above wrist height!
-    for (let f = 1; f <= 35; f++) {
-      const frac = f / 35;
-      head.set(0.45 - 0.32 * frac, 1.32 - 0.44 * frac, 0.12 + 0.06 * frac);
-      init = stepWaterSleeveSimulation(pts, prevPts, head, 1 / 60, f / 60, init);
-      for (let i = 1; i < simN; i++) {
-        expect(pts[i].y, `frame ${f} node ${i} must not soar above wrist`).toBeLessThan(head.y + 0.155);
-        expect(pts[i].y).toBeGreaterThanOrEqual(0.027);
+      for (let f = 1; f <= frames; f++) {
+        const frac = f / frames;
+        head.set(0.45 - 0.32 * frac, 1.32 - 0.44 * frac, 0.12 + 0.06 * frac);
+        init = stepWaterSleeveSimulation(pts, prevPts, head, dt, f * dt, init, 1);
+        for (let i = 1; i < simN; i++) {
+          expect(pts[i].y, `${fps}fps frame ${f} node ${i} must not soar above wrist`).toBeLessThan(head.y + 0.09);
+          expect(pts[i].y).toBeGreaterThanOrEqual(0.027);
+        }
       }
     }
 
-    // 2. After poised hold (40 frames), sleeve hangs smoothly below wrist with small Catmull-Rom bend angles
-    for (let f = 1; f <= 40; f++) {
-      init = stepWaterSleeveSimulation(pts, prevPts, head, 1 / 60, 0.6 + f / 60, init);
+    // 2. Smooth centerline crossing across x=0 (like sy-yunshou) produces zero abrupt lateral snap
+    const headCross = new THREE.Vector3(0.18, 1.12, 0.24);
+    let initCross = stepWaterSleeveSimulation(pts, prevPts, headCross, 1 / 60, 0, false, 1);
+    let prevMidX = pts[9].x;
+    for (let f = 1; f <= 30; f++) {
+      const frac = f / 30;
+      headCross.set(0.18 - 0.36 * frac, 1.12, 0.24);
+      initCross = stepWaterSleeveSimulation(pts, prevPts, headCross, 1 / 60, f / 60, initCross, 1);
+      expect(Math.abs(pts[9].x - prevMidX), `frame ${f} smooth x=0 crossing`).toBeLessThan(0.03);
+      prevMidX = pts[9].x;
     }
-    expect(pts[simN - 1].y).toBeLessThan(head.y - 0.4);
+
+    // 3. After poised hold (40 frames), sleeve hangs smoothly below wrist with small Catmull-Rom bend angles
+    const headHold = new THREE.Vector3(0.13, 0.88, 0.18);
+    let initHold = stepWaterSleeveSimulation(pts, prevPts, headHold, 1 / 60, 0, false, 1);
+    for (let f = 1; f <= 40; f++) {
+      initHold = stepWaterSleeveSimulation(pts, prevPts, headHold, 1 / 60, 0.6 + f / 60, initHold, 1);
+    }
+    expect(pts[simN - 1].y).toBeLessThan(headHold.y - 0.4);
 
     upsampleWaterSleeveCurve(pts, ctrlPts, tmpPts, smoothPts);
     const v1 = new THREE.Vector3();
@@ -755,10 +815,10 @@ describe('livingMotion: natural breathing, follow-through, blinking & gaze bound
     }
     expect(maxTurnRad, 'upsampled water-sleeve has no sharp origami creases').toBeLessThan(0.22);
 
-    // 3. Large teleport / stall resets cleanly downward instead of injecting upward velocity
-    head.set(-0.4, 0.9, 0.1);
-    init = stepWaterSleeveSimulation(pts, prevPts, head, 0.2, 2.0, init);
-    expect(pts[0].distanceTo(head)).toBeLessThan(1e-5);
-    expect(pts[simN - 1].y).toBeLessThan(head.y - 0.4);
+    // 4. Large teleport / stall resets cleanly downward instead of injecting upward velocity
+    headHold.set(-0.4, 0.9, 0.1);
+    stepWaterSleeveSimulation(pts, prevPts, headHold, 0.2, 2.0, initHold, 1);
+    expect(pts[0].distanceTo(headHold)).toBeLessThan(1e-5);
+    expect(pts[simN - 1].y).toBeLessThan(headHold.y - 0.4);
   });
 });

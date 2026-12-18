@@ -212,8 +212,8 @@ export function DancerAvatar({
     <>
       <primitive object={readyScene} />
       {costumeGroup && <primitive object={costumeGroup} />}
-      <RibbonTrail anchorRef={lHandAnchorRef} visible={showRibbons} isDark={isDark} tint="silk" />
-      <RibbonTrail anchorRef={rHandAnchorRef} visible={showRibbons} isDark={isDark} tint="silk" />
+      <RibbonTrail anchorRef={lHandAnchorRef} visible={showRibbons} isDark={isDark} tint="silk" side="left" mirror={mirror} />
+      <RibbonTrail anchorRef={rHandAnchorRef} visible={showRibbons} isDark={isDark} tint="silk" side="right" mirror={mirror} />
     </>
   );
 }

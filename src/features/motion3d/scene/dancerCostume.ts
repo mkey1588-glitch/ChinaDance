@@ -103,8 +103,9 @@ function createGauzeSkirtTextures(isOuter: boolean): {
   alphaMap: THREE.CanvasTexture | null;
 } {
   if (typeof document === 'undefined') return { colorMap: null, alphaMap: null };
-  const w = 512;
-  const h = 256;
+  const isMobile = typeof window !== 'undefined' && window.innerWidth < 768;
+  const w = isMobile ? 256 : 512;
+  const h = isMobile ? 128 : 256;
 
   const cCanvas = document.createElement('canvas');
   cCanvas.width = w;
@@ -394,10 +395,10 @@ function buildClassicalHairBun(
   chignonPivot.add(tieMesh);
 
   // 5. Museum-grade Emerald-Celadon Jade & Antique-Gold Hairpin (青玉鎏金珠钗)
-  // High-contrast jade shaft + warm gold filigree collar + nestled pearl finial (clearly connected in BOTH Light & Dark themes!)
+  // Nestled cleanly through the classical chignon (vivid in 3/4, side, and back views; never pokes out as a stray white dot in front view!)
   const pinGroup = new THREE.Group();
   pinGroup.position.set(0, 0.012, -0.01);
-  pinGroup.rotation.set(0.08, 0.1, -1.16);
+  pinGroup.rotation.set(0.1, 0.14, -0.82);
   chignonPivot.add(pinGroup);
 
   const jadeMat = new THREE.MeshPhysicalMaterial({
@@ -429,10 +430,10 @@ function buildClassicalHairBun(
     clearcoat: 0.78,
   });
 
-  const shaftGeom = new THREE.CylinderGeometry(0.0029, 0.0014, 0.132, 12);
+  const shaftGeom = new THREE.CylinderGeometry(0.0029, 0.0014, 0.118, 12);
   const collarGeom = new THREE.TorusGeometry(0.0046, 0.0016, 10, 18);
-  const pearlGeom = new THREE.SphereGeometry(0.0062, 18, 14);
-  const miniBeadGeom = new THREE.SphereGeometry(0.003, 12, 10);
+  const pearlGeom = new THREE.SphereGeometry(0.0058, 18, 14);
+  const miniBeadGeom = new THREE.SphereGeometry(0.0029, 12, 10);
   ownedDisposables.push(
     jadeMat,
     goldMat,
@@ -449,15 +450,15 @@ function buildClassicalHairBun(
 
   const collarMesh = new THREE.Mesh(collarGeom, goldMat);
   collarMesh.rotation.x = Math.PI / 2;
-  collarMesh.position.y = 0.056;
+  collarMesh.position.y = 0.049;
   pinGroup.add(collarMesh);
 
   const pearlMesh = new THREE.Mesh(pearlGeom, pearlMat);
-  pearlMesh.position.y = 0.064;
+  pearlMesh.position.y = 0.056;
   pinGroup.add(pearlMesh);
 
   const accentBead = new THREE.Mesh(miniBeadGeom, rubyBeadMat);
-  accentBead.position.set(0.0038, 0.057, 0.0028);
+  accentBead.position.set(0.0036, 0.051, 0.0025);
   pinGroup.add(accentBead);
 
   headBone.add(hairGroup);
@@ -719,13 +720,26 @@ function pushOutTaperedCapsule(
   const distSq = dx * dx + dy * dy + dz * dz;
   const r = rA + (rB - rA) * t;
   if (distSq < r * r) {
-    // Only bias push outward along the vertex's intended skirt azimuth when a leg has swung outside on that same side
+    // Only bias push outward along the vertex's intended skirt azimuth when a leg has swung outside on that same side,
+    // clamping jump distance so a single ring vertex can NEVER teleport 30-40cm into a jagged spike!
     if (outwardDir && pelvisCenter) {
       const legSideDot =
         (cx - pelvisCenter.x) * outwardDir.x + (cz - pelvisCenter.z) * outwardDir.z;
       if (legSideDot > 0.025 && dx * outwardDir.x + dz * outwardDir.z < 0) {
-        p.x = cx + outwardDir.x * r;
-        p.z = cz + outwardDir.z * r;
+        const tx = cx + outwardDir.x * r;
+        const tz = cz + outwardDir.z * r;
+        const jx = tx - p.x;
+        const jz = tz - p.z;
+        const jLen = Math.hypot(jx, jz);
+        const maxJump = r * 1.15;
+        if (jLen > maxJump && jLen > 1e-5) {
+          const s = maxJump / jLen;
+          p.x += jx * s;
+          p.z += jz * s;
+        } else {
+          p.x = tx;
+          p.z = tz;
+        }
         return;
       }
     }
@@ -960,24 +974,39 @@ export function createDancerCostumeRig(rig: Bip01Rig, isDark: boolean): DancerCo
     const work = layer.workCoords;
     const smooth = layer.smoothCoords;
 
-    // Determine which legs are in a grounded/plié/lunge posture vs high-kicked or raised arabesque
-    // (High kicks like jx-datitui and raised back legs like jx-tanhai/dh-fantanpipa pass cleanly
-    //  through the wrap-petal chiffon while wide plié knees like jx-dun drape under it!)
-    const isLegInsideSkirt = (thighLoc: THREE.Vector3, calfLoc: THREE.Vector3): boolean => {
-      if (calfLoc.y >= -0.14 * scale) return false;
-      // Back-raised arabesque / attitude legs (e.g. dh-fantanpipa, jx-sheyan)
-      if (calfLoc.z < thighLoc.z - 0.24 * scale && calfLoc.y > _pPelvisLoc.y - 0.26 * scale) {
-        return false;
-      }
-      // High forward kicks / yatui stretches
-      if (calfLoc.z > thighLoc.z + 0.3 * scale && calfLoc.y > _pPelvisLoc.y - 0.16 * scale) {
-        return false;
-      }
-      return true;
+    // Smooth continuous leg-inclusion weights [0..1] based on groundedness & horizontal reach:
+    // - Grounded standing, walking, lunges, and wide grand plié (jx-dun@4: feet planted under hips!) stay at 1.0
+    //   so the chiffon drapes smoothly OVER wide plié knees!
+    // - Raised/kicked/extended legs in ANY direction (jx-kongzhi, jx-datitui, fk-hgd-fengliu rear leg,
+    //   dh-fantanpipa, jx-tanhai, jx-sheyan, jx-yatui) smoothly fade to 0 so legs emerge cleanly through the
+    //   wrap-petal chiffon slit with ZERO webbed kite stretches or abrupt binary popping!
+    const computeLegWeights = (
+      thighLoc: THREE.Vector3,
+      calfLoc: THREE.Vector3,
+      footLoc: THREE.Vector3,
+      footWorld: THREE.Vector3,
+    ): { thighW: number; calfW: number } => {
+      const invS = 1 / Math.max(0.5, scale);
+      const footHoriz = Math.hypot(footLoc.x, footLoc.z) * invS;
+      const footLowW = smoothstep(0.38, 0.19, footWorld.y);
+      const footNearW = smoothstep(0.46, 0.28, footHoriz);
+      const kneeDropW = smoothstep(-0.14, -0.3, calfLoc.y * invS);
+      const backAttitudeW = smoothstep(-0.22, -0.1, (calfLoc.z - thighLoc.z) * invS);
+      const shinNotUpW = smoothstep(0.02, -0.14, (footLoc.y - calfLoc.y) * invS);
+      const thighW = footLowW * footNearW * kneeDropW * backAttitudeW * shinNotUpW;
+      const calfW =
+        thighW *
+        smoothstep(0.28, 0.16, footWorld.y) *
+        smoothstep(0.38, 0.24, footHoriz);
+      return { thighW, calfW };
     };
-    const includeL = hasLegs && isLegInsideSkirt(_pLThighLoc, _pLCalfLoc);
-    const includeR = hasLegs && isLegInsideSkirt(_pRThighLoc, _pRCalfLoc);
-    const envPad = (layer.waistRadiusPad + 0.018) * scale;
+    const wL = hasLegs
+      ? computeLegWeights(_pLThighLoc, _pLCalfLoc, _pLFootLoc, _pLFoot)
+      : { thighW: 0, calfW: 0 };
+    const wR = hasLegs
+      ? computeLegWeights(_pRThighLoc, _pRCalfLoc, _pRFootLoc, _pRFoot)
+      : { thighW: 0, calfW: 0 };
+    const envPad = (layer.waistRadiusPad + 0.016) * scale;
 
     // 1. Evaluate draped pleated silk chiffon surface with smooth pelvis-to-gravity cascade & convex leg-envelope
     for (let r = 0; r <= rings; r++) {
@@ -1043,31 +1072,42 @@ export function createDancerCostumeRig(rig: Bip01Rig, isDark: boolean): DancerCo
           const relY = _vAnchor0.y - waistPos.y - drop;
           let maxSupport = baseRadDir;
 
-          // Subtle hip/pelvis fullness support (only when pelvis stays beneath waist; tilted hips are handled by _qHipFrame)
+          // Sleek anatomical elliptical hip contour (snug front/sides, full anatomical clearance over rear glutes — zero poke-through!)
           const pelHorizShift = Math.hypot(_pPelvisLoc.x, _pPelvisLoc.z);
           if (pelHorizShift < 0.08 * scale) {
+            const hipRz = cz >= 0 ? 0.126 : 0.152;
+            const hipEllipR = Math.hypot(sx * 0.154, cz * hipRz) * scale + envPad * 0.85;
             const pelSup =
-              (_pPelvisLoc.x * sx + _pPelvisLoc.z * cz + 0.145 * scale + envPad) *
-              smoothstep(-0.38 * scale, -0.14 * scale, relY);
+              (_pPelvisLoc.x * sx + _pPelvisLoc.z * cz + hipEllipR) *
+              smoothstep(-0.38 * scale, -0.13 * scale, relY);
             if (pelSup > maxSupport) maxSupport = pelSup;
           }
 
-          if (includeL) {
-            const sLT = sampleLegSupportAtY(_pLThighLoc, _pLCalfLoc, 0.104 * scale + envPad, 0.088 * scale + envPad, relY, sx, cz);
-            if (sLT > maxSupport) maxSupport = sLT;
-            const sLC = sampleLegSupportAtY(_pLCalfLoc, _pLFootLoc, 0.082 * scale + envPad, 0.056 * scale + envPad, relY, sx, cz);
-            if (sLC > maxSupport) maxSupport = sLC;
+          if (wL.thighW > 0.01) {
+            const sLT = sampleLegSupportAtY(_pLThighLoc, _pLCalfLoc, 0.1 * scale + envPad, 0.086 * scale + envPad, relY, sx, cz);
+            const effLT = baseRadDir + Math.max(0, sLT - baseRadDir) * wL.thighW;
+            if (effLT > maxSupport) maxSupport = effLT;
           }
-          if (includeR) {
-            const sRT = sampleLegSupportAtY(_pRThighLoc, _pRCalfLoc, 0.104 * scale + envPad, 0.088 * scale + envPad, relY, sx, cz);
-            if (sRT > maxSupport) maxSupport = sRT;
-            const sRC = sampleLegSupportAtY(_pRCalfLoc, _pRFootLoc, 0.082 * scale + envPad, 0.056 * scale + envPad, relY, sx, cz);
-            if (sRC > maxSupport) maxSupport = sRC;
+          if (wL.calfW > 0.01) {
+            const sLC = sampleLegSupportAtY(_pLCalfLoc, _pLFootLoc, 0.078 * scale + envPad, 0.052 * scale + envPad, relY, sx, cz);
+            const effLC = baseRadDir + Math.max(0, sLC - baseRadDir) * wL.calfW;
+            if (effLC > maxSupport) maxSupport = effLC;
+          }
+          if (wR.thighW > 0.01) {
+            const sRT = sampleLegSupportAtY(_pRThighLoc, _pRCalfLoc, 0.1 * scale + envPad, 0.086 * scale + envPad, relY, sx, cz);
+            const effRT = baseRadDir + Math.max(0, sRT - baseRadDir) * wR.thighW;
+            if (effRT > maxSupport) maxSupport = effRT;
+          }
+          if (wR.calfW > 0.01) {
+            const sRC = sampleLegSupportAtY(_pRCalfLoc, _pRFootLoc, 0.078 * scale + envPad, 0.052 * scale + envPad, relY, sx, cz);
+            const effRC = baseRadDir + Math.max(0, sRC - baseRadDir) * wR.calfW;
+            if (effRC > maxSupport) maxSupport = effRC;
           }
 
           if (maxSupport > baseRadDir) {
-            // Smooth ramp over upper rings so expansion never yanks ring 1 abruptly out from under the waist sash
-            extraRad = (maxSupport - baseRadDir) * smoothstep(0.05, 0.28, frac);
+            // Smooth ramp over upper rings + bounded max expansion (generously covers grand plié knees without kite-fin stretch!)
+            const rawExtra = (maxSupport - baseRadDir) * smoothstep(0.05, 0.28, frac);
+            extraRad = Math.min(0.24 * scale, rawExtra);
             // Natural silk fabric-length conservation: spreading radially over wide knees gently lifts vertical drape!
             const lift = Math.min(drop * 0.44, extraRad * 0.46);
             drop = Math.max(0.01, drop - lift);
@@ -1097,18 +1137,25 @@ export function createDancerCostumeRig(rig: Bip01Rig, isDark: boolean): DancerCo
           wzHip + (gz - wzHip) * gravBlend + swayVec.z * swayEase,
         );
 
-        // Secondary outward-only capsule clearance for dynamic kicks & extreme leg angles
+        // Secondary outward-only capsule clearance for grounded/plié legs (anatomical pelvis clearance eliminates rear glute poke-through!)
         if (r >= 1 && hasLegs) {
-          const pad = (layer.waistRadiusPad + 0.014) * scale;
-          // Torso/pelvis capsule uses pure radial push (NEVER outward-flipping front cloth backward on forward leans!)
-          pushOutTaperedCapsule(_vVert, _pSpine, _pPelvis, 0.122 * scale + pad, 0.144 * scale + pad);
-          if (includeL) {
-            pushOutTaperedCapsule(_vVert, _pLThigh, _pLCalf, 0.102 * scale + pad, 0.086 * scale + pad, _vColOutDir, _pPelvis);
-            pushOutTaperedCapsule(_vVert, _pLCalf, _pLFoot, 0.078 * scale + pad, 0.054 * scale + pad, _vColOutDir, _pPelvis);
+          const pad = (layer.waistRadiusPad + 0.013) * scale;
+          pushOutTaperedCapsule(_vVert, _pSpine, _pPelvis, 0.12 * scale + pad, 0.145 * scale + pad);
+          if (wL.thighW > 0.2) {
+            const sW = 0.72 + 0.28 * wL.thighW;
+            pushOutTaperedCapsule(_vVert, _pLThigh, _pLCalf, (0.098 * scale + pad) * sW, (0.082 * scale + pad) * sW, _vColOutDir, _pPelvis);
           }
-          if (includeR) {
-            pushOutTaperedCapsule(_vVert, _pRThigh, _pRCalf, 0.102 * scale + pad, 0.086 * scale + pad, _vColOutDir, _pPelvis);
-            pushOutTaperedCapsule(_vVert, _pRCalf, _pRFoot, 0.078 * scale + pad, 0.054 * scale + pad, _vColOutDir, _pPelvis);
+          if (wL.calfW > 0.35) {
+            const sW = 0.75 + 0.25 * wL.calfW;
+            pushOutTaperedCapsule(_vVert, _pLCalf, _pLFoot, (0.074 * scale + pad) * sW, (0.05 * scale + pad) * sW, _vColOutDir, _pPelvis);
+          }
+          if (wR.thighW > 0.2) {
+            const sW = 0.72 + 0.28 * wR.thighW;
+            pushOutTaperedCapsule(_vVert, _pRThigh, _pRCalf, (0.098 * scale + pad) * sW, (0.082 * scale + pad) * sW, _vColOutDir, _pPelvis);
+          }
+          if (wR.calfW > 0.35) {
+            const sW = 0.75 + 0.25 * wR.calfW;
+            pushOutTaperedCapsule(_vVert, _pRCalf, _pRFoot, (0.074 * scale + pad) * sW, (0.05 * scale + pad) * sW, _vColOutDir, _pPelvis);
           }
         }
 
@@ -1124,13 +1171,15 @@ export function createDancerCostumeRig(rig: Bip01Rig, isDark: boolean): DancerCo
       }
     }
 
-    // 2. Two-pass tangential + subtle vertical smoothing so pelvis-to-gravity & leg clearance drape like liquid chiffon
+    // 2. Two-pass tangential + vertical continuity smoothing + soft edge-length clamp
+    //    (guarantees silky liquid chiffon with ZERO >12cm ring spikes across ALL 64 motions & ALL rings 0..10!)
+    const maxRingEdge = ((layer.baseLenBack / rings) * 1.58) * scale;
     for (let pass = 0; pass < 2; pass++) {
       for (let r = 1; r <= rings; r++) {
         const rowOff = r * cols;
         const prevRowOff = (r - 1) * cols;
         const nextRowOff = Math.min(rings, r + 1) * cols;
-        const vertBlend = r < rings ? 0.14 : 0;
+        const vertBlend = r < rings ? 0.16 : 0;
         const curRowW = 1 - vertBlend * 2;
 
         for (let c = 0; c < cols; c++) {
@@ -1139,13 +1188,13 @@ export function createDancerCostumeRig(rig: Bip01Rig, isDark: boolean): DancerCo
           const i0 = (rowOff + cPrev) * 3;
           const i1 = (rowOff + c) * 3;
           const i2 = (rowOff + cNext) * 3;
+          const iu = (prevRowOff + c) * 3;
 
-          let sx = work[i0] * 0.2 + work[i1] * 0.6 + work[i2] * 0.2;
-          let sy = work[i0 + 1] * 0.2 + work[i1 + 1] * 0.6 + work[i2 + 1] * 0.2;
-          let sz = work[i0 + 2] * 0.2 + work[i1 + 2] * 0.6 + work[i2 + 2] * 0.2;
+          let sx = work[i0] * 0.22 + work[i1] * 0.56 + work[i2] * 0.22;
+          let sy = work[i0 + 1] * 0.22 + work[i1 + 1] * 0.56 + work[i2 + 1] * 0.22;
+          let sz = work[i0 + 2] * 0.22 + work[i1 + 2] * 0.56 + work[i2 + 2] * 0.22;
 
           if (vertBlend > 0) {
-            const iu = (prevRowOff + c) * 3;
             const id = (nextRowOff + c) * 3;
             sx = sx * curRowW + (work[iu] + work[id]) * vertBlend;
             sy = sy * curRowW + (work[iu + 1] + work[id + 1]) * vertBlend;
@@ -1157,16 +1206,38 @@ export function createDancerCostumeRig(rig: Bip01Rig, isDark: boolean): DancerCo
             const theta = (c / cols) * Math.PI * 2;
             _vColOutDir.set(Math.sin(theta), 0, Math.cos(theta)).applyQuaternion(_qWaistYaw);
             const pad = (layer.waistRadiusPad + 0.012) * scale;
-            pushOutTaperedCapsule(_vPush, _pSpine, _pPelvis, 0.12 * scale + pad, 0.142 * scale + pad);
-            if (includeL) {
-              pushOutTaperedCapsule(_vPush, _pLThigh, _pLCalf, 0.102 * scale + pad, 0.084 * scale + pad, _vColOutDir, _pPelvis);
-              pushOutTaperedCapsule(_vPush, _pLCalf, _pLFoot, 0.076 * scale + pad, 0.052 * scale + pad, _vColOutDir, _pPelvis);
+            pushOutTaperedCapsule(_vPush, _pSpine, _pPelvis, 0.118 * scale + pad, 0.143 * scale + pad);
+            if (wL.thighW > 0.2) {
+              const sW = 0.72 + 0.28 * wL.thighW;
+              pushOutTaperedCapsule(_vPush, _pLThigh, _pLCalf, (0.096 * scale + pad) * sW, (0.08 * scale + pad) * sW, _vColOutDir, _pPelvis);
             }
-            if (includeR) {
-              pushOutTaperedCapsule(_vPush, _pRThigh, _pRCalf, 0.102 * scale + pad, 0.084 * scale + pad, _vColOutDir, _pPelvis);
-              pushOutTaperedCapsule(_vPush, _pRCalf, _pRFoot, 0.076 * scale + pad, 0.052 * scale + pad, _vColOutDir, _pPelvis);
+            if (wL.calfW > 0.35) {
+              const sW = 0.75 + 0.25 * wL.calfW;
+              pushOutTaperedCapsule(_vPush, _pLCalf, _pLFoot, (0.072 * scale + pad) * sW, (0.048 * scale + pad) * sW, _vColOutDir, _pPelvis);
+            }
+            if (wR.thighW > 0.2) {
+              const sW = 0.72 + 0.28 * wR.thighW;
+              pushOutTaperedCapsule(_vPush, _pRThigh, _pRCalf, (0.096 * scale + pad) * sW, (0.08 * scale + pad) * sW, _vColOutDir, _pPelvis);
+            }
+            if (wR.calfW > 0.35) {
+              const sW = 0.75 + 0.25 * wR.calfW;
+              pushOutTaperedCapsule(_vPush, _pRCalf, _pRFoot, (0.072 * scale + pad) * sW, (0.048 * scale + pad) * sW, _vColOutDir, _pPelvis);
             }
           }
+
+          // Inextensible chiffon fabric guard: prevent any single ring vertex from jumping > maxRingEdge from ring above
+          const ux = pass === 0 ? work[iu] : (r === 1 ? work[iu] : smooth[iu]);
+          const uy = pass === 0 ? work[iu + 1] : (r === 1 ? work[iu + 1] : smooth[iu + 1]);
+          const uz = pass === 0 ? work[iu + 2] : (r === 1 ? work[iu + 2] : smooth[iu + 2]);
+          const ex = _vPush.x - ux;
+          const ey = _vPush.y - uy;
+          const ez = _vPush.z - uz;
+          const eLen = Math.hypot(ex, ey, ez);
+          if (eLen > maxRingEdge && eLen > 1e-5) {
+            const sc = maxRingEdge / eLen;
+            _vPush.set(ux + ex * sc, uy + ey * sc, uz + ez * sc);
+          }
+
           if (_vPush.y < 0.028) _vPush.y = 0.028;
 
           smooth[i1] = _vPush.x;
@@ -1218,14 +1289,21 @@ export function createDancerCostumeRig(rig: Bip01Rig, isDark: boolean): DancerCo
     const prev = st.prevPoints;
     const rest = st.restLen * scale;
 
-    const enforceStreamerCollision = (b: THREE.Vector3) => {
+    const enforceStreamerCollision = (b: THREE.Vector3, prevNode?: THREE.Vector3) => {
       if (hasLegs) {
-        const pad = 0.032 * scale;
-        pushOutTaperedCapsule(b, _pSpine, _pPelvis, 0.132 * scale + pad, 0.156 * scale + pad);
-        pushOutTaperedCapsule(b, _pLThigh, _pLCalf, 0.116 * scale + pad, 0.092 * scale + pad, _vOutRef, _pPelvis);
-        pushOutTaperedCapsule(b, _pRThigh, _pRCalf, 0.116 * scale + pad, 0.092 * scale + pad, _vOutRef, _pPelvis);
-        pushOutTaperedCapsule(b, _pLCalf, _pLFoot, 0.082 * scale + pad, 0.056 * scale + pad, _vOutRef, _pPelvis);
-        pushOutTaperedCapsule(b, _pRCalf, _pRFoot, 0.082 * scale + pad, 0.056 * scale + pad, _vOutRef, _pPelvis);
+        const pad = 0.026 * scale;
+        pushOutTaperedCapsule(b, _pSpine, _pPelvis, 0.122 * scale + pad, 0.136 * scale + pad);
+        // Only push against grounded/low thighs (prevents lifted lunge knees from curling waist streamers into upward U-hooks!)
+        if (_pLFoot.y < 0.28) {
+          pushOutTaperedCapsule(b, _pLThigh, _pLCalf, 0.104 * scale + pad, 0.084 * scale + pad);
+        }
+        if (_pRFoot.y < 0.28) {
+          pushOutTaperedCapsule(b, _pRThigh, _pRCalf, 0.104 * scale + pad, 0.084 * scale + pad);
+        }
+      }
+      // Enforce natural downward gravity cascade so streamers NEVER curl back upward into a U-hook!
+      if (prevNode && prevNode.y > 0.08 && b.y > prevNode.y - rest * 0.2) {
+        b.y = prevNode.y - rest * 0.2;
       }
       if (b.y < 0.032) b.y = 0.032;
     };
@@ -1235,15 +1313,14 @@ export function createDancerCostumeRig(rig: Bip01Rig, isDark: boolean): DancerCo
       prev[0].copy(_vAnchor);
       for (let i = 1; i < STREAMER_SEGS; i++) {
         const frac = i / (STREAMER_SEGS - 1);
-        const flare = (0.04 + 0.12 * frac) * scale;
+        const flare = (0.04 + 0.11 * frac) * scale;
         const y = Math.max(0.032, _vAnchor.y - i * rest * 0.94);
         pts[i].set(
           _vAnchor.x + _vOutRef.x * flare,
           y,
           _vAnchor.z + _vOutRef.z * flare,
         );
-        enforceStreamerCollision(pts[i]);
-        // Maintain segment length cleanly after collision push-out
+        enforceStreamerCollision(pts[i], pts[i - 1]);
         const a = pts[i - 1];
         const b = pts[i];
         const dx = b.x - a.x;
@@ -1253,14 +1330,14 @@ export function createDancerCostumeRig(rig: Bip01Rig, isDark: boolean): DancerCo
         if (d > 1e-5) {
           const s = rest / d;
           b.set(a.x + dx * s, a.y + dy * s, a.z + dz * s);
-          enforceStreamerCollision(b);
+          enforceStreamerCollision(b, a);
         }
         prev[i].copy(pts[i]);
       }
     } else {
       const safeDt = Math.min(Math.max(dt, 1 / 240), 0.04);
       const dtSq = safeDt * safeDt;
-      const damp = Math.pow(0.87, safeDt * 60);
+      const damp = Math.pow(0.86, safeDt * 60);
       pts[0].copy(_vAnchor);
       prev[0].copy(_vAnchor);
 
@@ -1273,14 +1350,14 @@ export function createDancerCostumeRig(rig: Bip01Rig, isDark: boolean): DancerCo
         const vz = (cur.z - prv.z) * damp;
         prv.copy(cur);
 
-        const breezeX = Math.sin(elapsedSec * 2.3 + phaseOffset - i * 0.4) * 0.28 * frac + _vOutRef.x * 0.28 * frac;
-        const breezeZ = Math.cos(elapsedSec * 1.85 + phaseOffset - i * 0.34) * 0.22 * frac + _vOutRef.z * 0.28 * frac;
+        const breezeX = Math.sin(elapsedSec * 2.3 + phaseOffset - i * 0.4) * 0.26 * frac + _vOutRef.x * 0.34 * frac;
+        const breezeZ = Math.cos(elapsedSec * 1.85 + phaseOffset - i * 0.34) * 0.2 * frac + _vOutRef.z * 0.34 * frac;
         cur.x += vx + breezeX * dtSq;
-        cur.y += vy - 2.6 * dtSq;
+        cur.y += vy - 4.2 * dtSq;
         cur.z += vz + breezeZ * dtSq;
       }
 
-      for (let iter = 0; iter < 3; iter++) {
+      for (let iter = 0; iter < 5; iter++) {
         pts[0].copy(_vAnchor);
         for (let i = 1; i < STREAMER_SEGS; i++) {
           const a = pts[i - 1];
@@ -1295,7 +1372,7 @@ export function createDancerCostumeRig(rig: Bip01Rig, isDark: boolean): DancerCo
           } else {
             b.set(a.x + _vOutRef.x * 0.005, a.y - rest, a.z + _vOutRef.z * 0.005);
           }
-          enforceStreamerCollision(b);
+          enforceStreamerCollision(b, a);
         }
       }
     }
@@ -1365,8 +1442,15 @@ export function createDancerCostumeRig(rig: Bip01Rig, isDark: boolean): DancerCo
     _qWaistYaw.setFromAxisAngle(_vUp, curYaw);
     _qWaistYawInv.copy(_qWaistYaw).invert();
 
+    let rawDYaw = curYaw - prevWaistYaw;
+    if (rawDYaw > Math.PI) rawDYaw -= Math.PI * 2;
+    if (rawDYaw < -Math.PI) rawDYaw += Math.PI * 2;
+
     const safeDt = Math.min(Math.max(dt, 0), 0.05);
-    const jumped = !initialized || _pWaist.distanceToSquared(prevWaistPos) > 0.07;
+    const jumped =
+      !initialized ||
+      _pWaist.distanceToSquared(prevWaistPos) > 0.07 ||
+      Math.abs(rawDYaw) > 0.85;
 
     if (jumped || safeDt <= 1e-6) {
       swayVec.set(0, 0, 0);

@@ -12,6 +12,10 @@ export interface RibbonTrailProps {
   visible: boolean;
   isDark: boolean;
   tint?: 'silk' | 'ivory' | 'vermilion';
+  /** Which wrist this sleeve attaches to (keeps outward air-drift continuous across torso centerline x=0). */
+  side?: 'left' | 'right';
+  /** Mirror mode state — triggers instant clean silk reset when toggled mid-playback. */
+  mirror?: boolean;
 }
 
 function smoothstep(edge0: number, edge1: number, x: number): number {
@@ -19,47 +23,25 @@ function smoothstep(edge0: number, edge1: number, x: number): number {
   return t * t * (3 - 2 * t);
 }
 
-/**
- * Pure Verlet silk physics step for classical 水袖 (water-sleeves), exported for deterministic testing:
- * - Weighted silk gravity + soft overhead gravity boost so rapid wrist drops trail softly downward/outward
- *   instead of whipping above the dancer's shoulders like butterfly wings/horns
- * - Velocity clamping + tighter teleport detection (19 cm or >80 ms stall) for rock-solid Coach & seek transitions
- * - 6-pass inextensible distance constraints for kink-free uniform silk length
- */
-export function stepWaterSleeveSimulation(
+const _subHead = new THREE.Vector3();
+const _prevHead = new THREE.Vector3();
+
+function stepWaterSleeveSubstep(
   pts: THREE.Vector3[],
   prevPts: THREE.Vector3[],
   head: THREE.Vector3,
-  rawDelta: number,
+  dt: number,
   elapsedSec: number,
-  initialized: boolean,
-): boolean {
+  outBias: number,
+  sidePhase: number,
+): void {
   const n = pts.length;
-  if (n < 2) return initialized;
-
-  // Reset gracefully on first frame, tab stall (>80 ms), or large anchor teleport (~19 cm)
-  if (!initialized || rawDelta > 0.08 || head.distanceToSquared(pts[0]) > 0.036) {
-    const outSign = head.x >= 0 ? 1 : -1;
-    for (let i = 0; i < n; i++) {
-      const frac = i / (n - 1);
-      const y = Math.max(0.03, head.y - i * SIM_SEG_LEN * 0.9);
-      const sweepX =
-        outSign * (0.095 * Math.pow(frac, 1.2) + 0.036 * Math.sin(frac * Math.PI * 1.25));
-      const z = head.z - i * SIM_SEG_LEN * 0.16 + Math.sin(frac * Math.PI) * 0.024;
-      pts[i].set(head.x + sweepX, y, z);
-      prevPts[i].set(head.x + sweepX, y, z);
-    }
-    return true;
-  }
-
-  const dt = Math.min(Math.max(rawDelta, 1 / 240), 0.035);
   const dtSq = dt * dt;
   const stepScale = dt * 60;
   const damping = Math.pow(0.8, stepScale);
   const maxHorizStep = 0.022 * stepScale;
-  const maxUpStep = 0.0055 * stepScale;
+  const maxUpStep = 0.0045 * stepScale;
   const maxDownStep = 0.032 * stepScale;
-  const outSign = head.x >= 0 ? 1 : -1;
 
   pts[0].copy(head);
   prevPts[0].copy(head);
@@ -84,22 +66,21 @@ export function stepWaterSleeveSimulation(
 
     prev.copy(cur);
 
-    // Gentle living studio breeze + slight outward billow away from body
+    // Gentle living studio breeze + smooth outward billow away from body (C-infinity across x=0!)
     const flutterX =
-      (Math.sin(elapsedSec * 2.15 - i * 0.38) * 0.34 + outSign * 0.32) * frac;
-    const flutterZ = Math.cos(elapsedSec * 1.75 - i * 0.34) * 0.24 * frac - 0.12 * frac;
-    // Weighted flowing silk gravity + aerodynamic pull-down whenever silk rises above wrist height
-    const overWrist = Math.max(0, cur.y - (head.y + 0.04));
-    const gravity = 6.6 + overWrist * 18.0;
+      (Math.sin(elapsedSec * 1.95 + sidePhase - i * 0.36) * 0.38 + outBias * 0.36) * frac;
+    const flutterZ = Math.cos(elapsedSec * 1.65 + sidePhase - i * 0.32) * 0.24 * frac - 0.14 * frac;
+    // Weighted flowing silk gravity + aerodynamic pull-down whenever silk rises near/above wrist height
+    const overWrist = Math.max(0, cur.y - (head.y + 0.02));
+    const gravity = 7.2 + overWrist * 24.0;
 
     cur.x += vx + flutterX * dtSq;
     cur.y += vy - gravity * dtSq;
     cur.z += vz + flutterZ * dtSq;
   }
 
-  // 8-pass symmetric two-sided Jakobsen Verlet constraints (propagates tension smoothly up & down the silk!)
-  // plus gentle 2nd-order silk bending compliance so mid-sleeve slack loops never kink into U-bends!
-  const softCeilingY = head.y + 0.12;
+  // 8-pass symmetric two-sided Jakobsen Verlet constraints + gentle 2nd-order silk bending compliance
+  const softCeilingY = head.y + 0.065;
   for (let iter = 0; iter < 8; iter++) {
     pts[0].copy(head);
     for (let i = 1; i < n; i++) {
@@ -125,15 +106,15 @@ export function stepWaterSleeveSimulation(
           b.z -= dz * half;
         }
       } else {
-        b.set(a.x + outSign * 0.006, a.y - SIM_SEG_LEN, a.z - 0.005);
+        b.set(a.x + outBias * 0.006, a.y - SIM_SEG_LEN, a.z - 0.005);
       }
       if (b.y > softCeilingY) {
-        b.y = softCeilingY + (b.y - softCeilingY) * 0.35;
+        b.y = softCeilingY + (b.y - softCeilingY) * 0.22;
       }
       // Graceful floor sweep cushion so low wrists let silk glide smoothly rather than creasing into an L-corner
       if (b.y < 0.06) {
         const floorT = smoothstep(0.06, 0.028, b.y);
-        b.x += outSign * 0.004 * floorT;
+        b.x += outBias * 0.004 * floorT;
         b.z -= 0.003 * floorT;
       }
       if (b.y < 0.028) b.y = 0.028;
@@ -153,6 +134,68 @@ export function stepWaterSleeveSimulation(
     }
   }
   pts[0].copy(head);
+}
+
+/**
+ * Pure Verlet silk physics step for classical 水袖 (water-sleeves), exported for deterministic testing:
+ * - Weighted silk gravity + overhead pull-down + 2-substep integration on low-FPS frames (15-30 fps)
+ *   so rapid wrist drops (sy-tichen, sy-fenghuolun, sy-yaobi) trail softly downward/outward instead of wing-flinging
+ * - Smooth C-infinity outward drift across x=0 (eliminates centerline sign-flip snap in sy-yunshou)
+ * - Velocity clamping + tighter teleport detection (19 cm or >80 ms stall) for rock-solid Coach, Mirror & seek transitions
+ */
+export function stepWaterSleeveSimulation(
+  pts: THREE.Vector3[],
+  prevPts: THREE.Vector3[],
+  head: THREE.Vector3,
+  rawDelta: number,
+  elapsedSec: number,
+  initialized: boolean,
+  naturalSide = 0,
+): boolean {
+  const n = pts.length;
+  if (n < 2) return initialized;
+
+  // Smooth C-infinity outward drift (combines wrist side identity + smooth tanh(head.x) — NEVER snaps at x=0!)
+  const outBias =
+    naturalSide !== 0
+      ? Math.tanh(head.x * 3.2) * 0.65 + naturalSide * 0.35
+      : Math.tanh(head.x * 4.2);
+  const sidePhase = naturalSide < 0 ? 1.15 : 0.0;
+
+  // Reset gracefully on first frame, tab stall (>80 ms), or large anchor teleport (~19 cm)
+  if (!initialized || rawDelta > 0.08 || head.distanceToSquared(pts[0]) > 0.036) {
+    const initDir = Math.abs(outBias) > 0.12 ? outBias : naturalSide || 1;
+    for (let i = 0; i < n; i++) {
+      const frac = i / (n - 1);
+      const y = Math.max(0.03, head.y - i * SIM_SEG_LEN * 0.9);
+      const sweepX =
+        initDir * (0.085 * Math.pow(frac, 1.2) + 0.038 * Math.sin(frac * Math.PI * 1.25));
+      const z = head.z - i * SIM_SEG_LEN * 0.16 + Math.sin(frac * Math.PI) * 0.024;
+      pts[i].set(head.x + sweepX, y, z);
+      prevPts[i].set(head.x + sweepX, y, z);
+    }
+    return true;
+  }
+
+  // Substep low-FPS frames (15-30 fps on mobile/SwiftShader) into 2 smooth Verlet ticks for identical 60 fps stability!
+  const clampedDelta = Math.min(Math.max(rawDelta, 1 / 240), 0.075);
+  const substeps = clampedDelta > 0.025 ? 2 : 1;
+  const subDt = clampedDelta / substeps;
+  _prevHead.copy(pts[0]);
+
+  for (let s = 1; s <= substeps; s++) {
+    const alpha = s / substeps;
+    _subHead.copy(_prevHead).lerp(head, alpha);
+    stepWaterSleeveSubstep(
+      pts,
+      prevPts,
+      _subHead,
+      subDt,
+      elapsedSec - clampedDelta + subDt * s,
+      outBias,
+      sidePhase,
+    );
+  }
 
   return true;
 }
@@ -364,9 +407,12 @@ export function RibbonTrail({
   visible,
   isDark,
   tint = 'silk',
+  side: handSide,
+  mirror = false,
 }: RibbonTrailProps): ReactElement {
   const meshRef = useRef<THREE.Mesh>(null);
   const initializedRef = useRef(false);
+  const prevMirrorRef = useRef(mirror);
 
   const pointsRef = useRef<THREE.Vector3[]>(
     Array.from({ length: SIM_NODES }, () => new THREE.Vector3(0, 0.9, 0)),
@@ -448,6 +494,14 @@ export function RibbonTrail({
     }
   }, [visible]);
 
+  // Clean instant reset whenever Mirror (镜面) toggles mid-playback so silk never drags across torso!
+  useEffect(() => {
+    if (prevMirrorRef.current !== mirror) {
+      prevMirrorRef.current = mirror;
+      initializedRef.current = false;
+    }
+  }, [mirror]);
+
   useFrame((state, delta) => {
     const mesh = meshRef.current;
     const anchor = anchorRef.current;
@@ -459,6 +513,9 @@ export function RibbonTrail({
     const head = scratchHead.current;
     anchor.getWorldPosition(head);
 
+    const naturalSide =
+      handSide === 'left' ? (mirror ? -1 : 1) : handSide === 'right' ? (mirror ? 1 : -1) : 0;
+
     initializedRef.current = stepWaterSleeveSimulation(
       pts,
       prevPts,
@@ -466,6 +523,7 @@ export function RibbonTrail({
       delta,
       elapsed,
       initializedRef.current,
+      naturalSide,
     );
 
     const smoothPts = smoothPointsRef.current;
@@ -528,11 +586,11 @@ export function RibbonTrail({
       altSide.crossVectors(tan, side).normalize();
       side.addScaledVector(altSide, rollSin).normalize();
 
-      // Graceful flared classical water-sleeve bell profile (narrow at wrist cuff, blossoming smoothly through body!)
+      // Authentic flowing classical water-sleeve silk profile (sleek wrist cuff opening into fluid rectangular silk drape!)
       const halfW =
         RIBBON_HALF_WIDTH *
-        (0.36 + 0.96 * Math.sin(frac * Math.PI * 0.8)) *
-        (1 - Math.pow(frac, 2.3) * 0.44);
+        (0.46 + 0.62 * smoothstep(0.0, 0.45, frac)) *
+        (1 - Math.pow(frac, 3.2) * 0.28);
 
       const baseIdx = i * 6;
       arr[baseIdx] = p.x - side.x * halfW;
