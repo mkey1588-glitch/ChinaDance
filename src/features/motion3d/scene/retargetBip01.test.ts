@@ -15,6 +15,7 @@ import {
   trimLowBobHairCards,
 } from './avatarAppearance';
 import { createDancerCostumeRig } from './dancerCostume';
+import { stepWaterSleeveSimulation, upsampleWaterSleeveCurve } from './RibbonTrail';
 import {
   applyLivingFaceToBip01,
   createLivingFaceState,
@@ -310,9 +311,35 @@ describe('retargetBip01: Chinese dance hand shapes & 64-motion grounding stress 
 
     expect(strippedOverlays).toBeGreaterThan(280); // 317 detached hip bow tris (watertight shoulder panels preserved!)
     expect(taperedLegVerts).toBeGreaterThan(100);
-    expect(strippedNapeTris).toBeGreaterThan(250);
+    expect(strippedNapeTris).toBeGreaterThan(320); // all 4 detached nape bob chunks including rear Z < -0.02 tris
     expect(tuckedShellVerts).toBeGreaterThan(50);
     expect(trimmedBobCards).toBeGreaterThan(280); // strips all choppy nape & jaw-dangling bob cards while preserving eyelashes & bangs!
+
+    // Verify ZERO neck-side dangling hair slivers protrude past her slender neck (Y in 1.47..1.545, |X| > 0.055)
+    // and ZERO detached rear nape triangles remain below Y=1.50 behind her neck!
+    gltf.scene.traverse((o) => {
+      const sm = o as THREE.SkinnedMesh;
+      if (!sm.isSkinnedMesh) return;
+      const mname = ((sm.material as THREE.Material)?.name || '').toLowerCase();
+      if (!mname.includes('head')) return;
+      const pos = sm.geometry.getAttribute('position');
+      const uv = sm.geometry.getAttribute('uv');
+      const idx = sm.geometry.getIndex()!;
+      const used = new Set<number>();
+      for (let i = 0; i < idx.count; i++) used.add(idx.getX(i));
+      const vTmp = new THREE.Vector3();
+      let neckSlivers = 0;
+      let rearDangling = 0;
+      for (const vi of used) {
+        vTmp.fromBufferAttribute(pos, vi);
+        sm.applyBoneTransform(vi, vTmp);
+        vTmp.applyMatrix4(sm.matrixWorld);
+        if (vTmp.y >= 1.47 && vTmp.y <= 1.545 && Math.abs(vTmp.x) > 0.055) neckSlivers++;
+        if (vTmp.y < 1.5 && vTmp.z < -0.115 && uv.getY(vi) > 0.65) rearDangling++;
+      }
+      expect(neckSlivers, 'zero neck-side hair slivers').toBe(0);
+      expect(rearDangling, 'zero detached rear nape tris').toBe(0);
+    });
 
     // Verify eyelashes (z > 0.038, y ~ 1.60..1.62) remained 100% intact on f003_opacity while jaw spikes (minY < 1.58, z < 0.02) were removed
     gltf.scene.traverse((o) => {
@@ -656,5 +683,82 @@ describe('livingMotion: natural breathing, follow-through, blinking & gaze bound
     stepLivingPose(pSweep, state, 0.016, false, 0.2);
     expect(state.lFingerWave).toBe(0);
     expect(state.rFingerWave).toBe(0);
+  });
+
+  it('keeps upper skirt rings continuous without inversion across all 64 motions (jx-tanhai, dh-fantanpipa, sy-yaobi, etc.)', () => {
+    const costume = createDancerCostumeRig(rig, false);
+    const cols = 52;
+    for (const motion of allMotions) {
+      for (let s = 0; s <= 8; s++) {
+        const t = (motion.beats * s) / 8;
+        applyPoseToBip01(rig, samplePose(motion, t), true);
+        costume.update(rig, 0, 0);
+        const outer = costume.worldGroup.getObjectByName('ClassicalGauzeSkirtOuter') as THREE.Mesh;
+        const pos = outer.geometry.getAttribute('position');
+        for (let r = 0; r < 4; r++) {
+          for (let c = 0; c < cols; c++) {
+            const i0 = r * (cols + 1) + c;
+            const i1 = (r + 1) * (cols + 1) + c;
+            const step = Math.hypot(
+              pos.getX(i1) - pos.getX(i0),
+              pos.getY(i1) - pos.getY(i0),
+              pos.getZ(i1) - pos.getZ(i0),
+            );
+            expect(step, `${motion.id}@${t.toFixed(2)} r=${r} c=${c}`).toBeLessThan(0.13);
+          }
+        }
+      }
+    }
+    costume.dispose();
+  });
+
+  it('drapes water-sleeves smoothly without upward butterfly-wing flings or polyline kinks', () => {
+    const simN = 18;
+    const renderN = 44;
+    const pts = Array.from({ length: simN }, () => new THREE.Vector3());
+    const prevPts = Array.from({ length: simN }, () => new THREE.Vector3());
+    const ctrlPts = Array.from({ length: simN }, () => new THREE.Vector3());
+    const tmpPts = Array.from({ length: simN }, () => new THREE.Vector3());
+    const smoothPts = Array.from({ length: renderN }, () => new THREE.Vector3());
+
+    // 1. Initialize at raised shoulder-level wrist (like sy-tichen lift) then drop rapidly to hip level
+    const head = new THREE.Vector3(0.45, 1.32, 0.12);
+    let init = stepWaterSleeveSimulation(pts, prevPts, head, 0.016, 0, false);
+    expect(init).toBe(true);
+
+    // Rapid downward drop over 0.55s (35 frames) — sleeves must NEVER fling high above wrist height!
+    for (let f = 1; f <= 35; f++) {
+      const frac = f / 35;
+      head.set(0.45 - 0.32 * frac, 1.32 - 0.44 * frac, 0.12 + 0.06 * frac);
+      init = stepWaterSleeveSimulation(pts, prevPts, head, 1 / 60, f / 60, init);
+      for (let i = 1; i < simN; i++) {
+        expect(pts[i].y, `frame ${f} node ${i} must not soar above wrist`).toBeLessThan(head.y + 0.155);
+        expect(pts[i].y).toBeGreaterThanOrEqual(0.027);
+      }
+    }
+
+    // 2. After poised hold (40 frames), sleeve hangs smoothly below wrist with small Catmull-Rom bend angles
+    for (let f = 1; f <= 40; f++) {
+      init = stepWaterSleeveSimulation(pts, prevPts, head, 1 / 60, 0.6 + f / 60, init);
+    }
+    expect(pts[simN - 1].y).toBeLessThan(head.y - 0.4);
+
+    upsampleWaterSleeveCurve(pts, ctrlPts, tmpPts, smoothPts);
+    const v1 = new THREE.Vector3();
+    const v2 = new THREE.Vector3();
+    let maxTurnRad = 0;
+    for (let i = 1; i < renderN - 1; i++) {
+      v1.subVectors(smoothPts[i], smoothPts[i - 1]).normalize();
+      v2.subVectors(smoothPts[i + 1], smoothPts[i]).normalize();
+      const dot = Math.max(-1, Math.min(1, v1.dot(v2)));
+      maxTurnRad = Math.max(maxTurnRad, Math.acos(dot));
+    }
+    expect(maxTurnRad, 'upsampled water-sleeve has no sharp origami creases').toBeLessThan(0.22);
+
+    // 3. Large teleport / stall resets cleanly downward instead of injecting upward velocity
+    head.set(-0.4, 0.9, 0.1);
+    init = stepWaterSleeveSimulation(pts, prevPts, head, 0.2, 2.0, init);
+    expect(pts[0].distanceTo(head)).toBeLessThan(1e-5);
+    expect(pts[simN - 1].y).toBeLessThan(head.y - 0.4);
   });
 });

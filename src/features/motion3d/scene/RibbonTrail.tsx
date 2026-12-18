@@ -2,9 +2,10 @@ import { useEffect, useMemo, useRef, type MutableRefObject, type ReactElement } 
 import { useFrame } from '@react-three/fiber';
 import * as THREE from 'three';
 
-const TRAIL_SEGMENTS = 26;
-const SEGMENT_REST_LEN = 0.036; // ~0.90 m full classical practice water-sleeve silk drape
-const RIBBON_HALF_WIDTH = 0.068;
+const SIM_NODES = 18;
+const SIM_SEG_LEN = 0.048; // ~0.82 m full classical practice water-sleeve silk drape
+const RENDER_SEGMENTS = 44; // Catmull-Rom upsampled strip for liquid crease-free S-curves
+const RIBBON_HALF_WIDTH = 0.064;
 
 export interface RibbonTrailProps {
   anchorRef: MutableRefObject<THREE.Object3D | null>;
@@ -16,6 +17,207 @@ export interface RibbonTrailProps {
 function smoothstep(edge0: number, edge1: number, x: number): number {
   const t = Math.max(0, Math.min(1, (x - edge0) / (edge1 - edge0)));
   return t * t * (3 - 2 * t);
+}
+
+/**
+ * Pure Verlet silk physics step for classical 水袖 (water-sleeves), exported for deterministic testing:
+ * - Weighted silk gravity + soft overhead gravity boost so rapid wrist drops trail softly downward/outward
+ *   instead of whipping above the dancer's shoulders like butterfly wings/horns
+ * - Velocity clamping + tighter teleport detection (19 cm or >80 ms stall) for rock-solid Coach & seek transitions
+ * - 6-pass inextensible distance constraints for kink-free uniform silk length
+ */
+export function stepWaterSleeveSimulation(
+  pts: THREE.Vector3[],
+  prevPts: THREE.Vector3[],
+  head: THREE.Vector3,
+  rawDelta: number,
+  elapsedSec: number,
+  initialized: boolean,
+): boolean {
+  const n = pts.length;
+  if (n < 2) return initialized;
+
+  // Reset gracefully on first frame, tab stall (>80 ms), or large anchor teleport (~19 cm)
+  if (!initialized || rawDelta > 0.08 || head.distanceToSquared(pts[0]) > 0.036) {
+    const outSign = head.x >= 0 ? 1 : -1;
+    for (let i = 0; i < n; i++) {
+      const frac = i / (n - 1);
+      const y = Math.max(0.03, head.y - i * SIM_SEG_LEN * 0.9);
+      const sweepX =
+        outSign * (0.095 * Math.pow(frac, 1.2) + 0.036 * Math.sin(frac * Math.PI * 1.25));
+      const z = head.z - i * SIM_SEG_LEN * 0.16 + Math.sin(frac * Math.PI) * 0.024;
+      pts[i].set(head.x + sweepX, y, z);
+      prevPts[i].set(head.x + sweepX, y, z);
+    }
+    return true;
+  }
+
+  const dt = Math.min(Math.max(rawDelta, 1 / 240), 0.035);
+  const dtSq = dt * dt;
+  const stepScale = dt * 60;
+  const damping = Math.pow(0.8, stepScale);
+  const maxHorizStep = 0.022 * stepScale;
+  const maxUpStep = 0.0055 * stepScale;
+  const maxDownStep = 0.032 * stepScale;
+  const outSign = head.x >= 0 ? 1 : -1;
+
+  pts[0].copy(head);
+  prevPts[0].copy(head);
+
+  for (let i = 1; i < n; i++) {
+    const frac = i / (n - 1);
+    const cur = pts[i];
+    const prev = prevPts[i];
+
+    let vx = (cur.x - prev.x) * damping;
+    let vy = (cur.y - prev.y) * damping;
+    let vz = (cur.z - prev.z) * damping;
+
+    const hSpeed = Math.hypot(vx, vz);
+    if (hSpeed > maxHorizStep && hSpeed > 1e-6) {
+      const s = maxHorizStep / hSpeed;
+      vx *= s;
+      vz *= s;
+    }
+    if (vy > maxUpStep) vy = maxUpStep;
+    else if (vy < -maxDownStep) vy = -maxDownStep;
+
+    prev.copy(cur);
+
+    // Gentle living studio breeze + slight outward billow away from body
+    const flutterX =
+      (Math.sin(elapsedSec * 2.15 - i * 0.38) * 0.34 + outSign * 0.32) * frac;
+    const flutterZ = Math.cos(elapsedSec * 1.75 - i * 0.34) * 0.24 * frac - 0.12 * frac;
+    // Weighted flowing silk gravity + aerodynamic pull-down whenever silk rises above wrist height
+    const overWrist = Math.max(0, cur.y - (head.y + 0.04));
+    const gravity = 6.6 + overWrist * 18.0;
+
+    cur.x += vx + flutterX * dtSq;
+    cur.y += vy - gravity * dtSq;
+    cur.z += vz + flutterZ * dtSq;
+  }
+
+  // 8-pass symmetric two-sided Jakobsen Verlet constraints (propagates tension smoothly up & down the silk!)
+  // plus gentle 2nd-order silk bending compliance so mid-sleeve slack loops never kink into U-bends!
+  const softCeilingY = head.y + 0.12;
+  for (let iter = 0; iter < 8; iter++) {
+    pts[0].copy(head);
+    for (let i = 1; i < n; i++) {
+      const a = pts[i - 1];
+      const b = pts[i];
+      const dx = b.x - a.x;
+      const dy = b.y - a.y;
+      const dz = b.z - a.z;
+      const d = Math.hypot(dx, dy, dz);
+      if (d > 1e-5) {
+        const diff = (d - SIM_SEG_LEN) / d;
+        if (i === 1) {
+          b.x -= dx * diff;
+          b.y -= dy * diff;
+          b.z -= dz * diff;
+        } else {
+          const half = 0.5 * diff;
+          a.x += dx * half;
+          a.y += dy * half;
+          a.z += dz * half;
+          b.x -= dx * half;
+          b.y -= dy * half;
+          b.z -= dz * half;
+        }
+      } else {
+        b.set(a.x + outSign * 0.006, a.y - SIM_SEG_LEN, a.z - 0.005);
+      }
+      if (b.y > softCeilingY) {
+        b.y = softCeilingY + (b.y - softCeilingY) * 0.35;
+      }
+      // Graceful floor sweep cushion so low wrists let silk glide smoothly rather than creasing into an L-corner
+      if (b.y < 0.06) {
+        const floorT = smoothstep(0.06, 0.028, b.y);
+        b.x += outSign * 0.004 * floorT;
+        b.z -= 0.003 * floorT;
+      }
+      if (b.y < 0.028) b.y = 0.028;
+    }
+
+    // Subtle bending compliance on interior nodes (models supple weighted silk drape, zero sharp folds)
+    if (iter < 4) {
+      for (let i = 1; i < n - 1; i++) {
+        const p0 = pts[i - 1];
+        const p1 = pts[i];
+        const p2 = pts[i + 1];
+        p1.x += ((p0.x + p2.x) * 0.5 - p1.x) * 0.06;
+        p1.y += ((p0.y + p2.y) * 0.5 - p1.y) * 0.06;
+        p1.z += ((p0.z + p2.z) * 0.5 - p1.z) * 0.06;
+        if (p1.y < 0.028) p1.y = 0.028;
+      }
+    }
+  }
+  pts[0].copy(head);
+
+  return true;
+}
+
+/**
+ * Applies 3-pass endpoint-preserving Laplacian smoothing + Catmull-Rom cubic upsampling
+ * to turn simulated Verlet nodes into a liquid, crease-free classical silk curve.
+ */
+export function upsampleWaterSleeveCurve(
+  simPts: readonly THREE.Vector3[],
+  ctrlPts: THREE.Vector3[],
+  tmpPts: THREE.Vector3[],
+  outPts: THREE.Vector3[],
+): void {
+  const n = simPts.length;
+  for (let i = 0; i < n; i++) ctrlPts[i].copy(simPts[i]);
+
+  for (let pass = 0; pass < 3; pass++) {
+    tmpPts[0].copy(ctrlPts[0]);
+    for (let i = 1; i < n - 1; i++) {
+      const p0 = ctrlPts[i - 1];
+      const p1 = ctrlPts[i];
+      const p2 = ctrlPts[i + 1];
+      tmpPts[i].set(
+        p0.x * 0.25 + p1.x * 0.5 + p2.x * 0.25,
+        p0.y * 0.25 + p1.y * 0.5 + p2.y * 0.25,
+        p0.z * 0.25 + p1.z * 0.5 + p2.z * 0.25,
+      );
+    }
+    // Free trailing silk tip relaxes smoothly toward its neighbor (no artificial pinned-tip hook!)
+    const prevTip = ctrlPts[n - 2];
+    const tip = ctrlPts[n - 1];
+    tmpPts[n - 1].set(
+      prevTip.x * 0.25 + tip.x * 0.75,
+      prevTip.y * 0.25 + tip.y * 0.75,
+      prevTip.z * 0.25 + tip.z * 0.75,
+    );
+    for (let i = 0; i < n; i++) ctrlPts[i].copy(tmpPts[i]);
+  }
+
+  const outN = outPts.length;
+  const maxSeg = n - 1;
+  for (let i = 0; i < outN; i++) {
+    const t = (i / (outN - 1)) * maxSeg;
+    const seg = Math.min(maxSeg - 1, Math.floor(t));
+    const u = t - seg;
+    const u2 = u * u;
+    const u3 = u2 * u;
+
+    const p1 = ctrlPts[seg];
+    const p2 = ctrlPts[seg + 1];
+    // Natural extrapolated phantom endpoints prevent artificial start/end curvature spikes
+    const p0x = seg > 0 ? ctrlPts[seg - 1].x : 2 * p1.x - p2.x;
+    const p0y = seg > 0 ? ctrlPts[seg - 1].y : 2 * p1.y - p2.y;
+    const p0z = seg > 0 ? ctrlPts[seg - 1].z : 2 * p1.z - p2.z;
+    const p3x = seg + 2 <= maxSeg ? ctrlPts[seg + 2].x : 2 * p2.x - p1.x;
+    const p3y = seg + 2 <= maxSeg ? ctrlPts[seg + 2].y : 2 * p2.y - p1.y;
+    const p3z = seg + 2 <= maxSeg ? ctrlPts[seg + 2].z : 2 * p2.z - p1.z;
+
+    outPts[i].set(
+      0.5 * (2 * p1.x + (-p0x + p2.x) * u + (2 * p0x - 5 * p1.x + 4 * p2.x - p3x) * u2 + (-p0x + 3 * p1.x - 3 * p2.x + p3x) * u3),
+      0.5 * (2 * p1.y + (-p0y + p2.y) * u + (2 * p0y - 5 * p1.y + 4 * p2.y - p3y) * u2 + (-p0y + 3 * p1.y - 3 * p2.y + p3y) * u3),
+      0.5 * (2 * p1.z + (-p0z + p2.z) * u + (2 * p0z - 5 * p1.z + 4 * p2.z - p3z) * u2 + (-p0z + 3 * p1.z - 3 * p2.z + p3z) * u3),
+    );
+  }
 }
 
 /**
@@ -167,13 +369,23 @@ export function RibbonTrail({
   const initializedRef = useRef(false);
 
   const pointsRef = useRef<THREE.Vector3[]>(
-    Array.from({ length: TRAIL_SEGMENTS }, () => new THREE.Vector3(0, 0.9, 0)),
+    Array.from({ length: SIM_NODES }, () => new THREE.Vector3(0, 0.9, 0)),
   );
   const prevPointsRef = useRef<THREE.Vector3[]>(
-    Array.from({ length: TRAIL_SEGMENTS }, () => new THREE.Vector3(0, 0.9, 0)),
+    Array.from({ length: SIM_NODES }, () => new THREE.Vector3(0, 0.9, 0)),
+  );
+  const ctrlPointsRef = useRef<THREE.Vector3[]>(
+    Array.from({ length: SIM_NODES }, () => new THREE.Vector3(0, 0.9, 0)),
+  );
+  const tmpCtrlRef = useRef<THREE.Vector3[]>(
+    Array.from({ length: SIM_NODES }, () => new THREE.Vector3(0, 0.9, 0)),
+  );
+  const smoothPointsRef = useRef<THREE.Vector3[]>(
+    Array.from({ length: RENDER_SEGMENTS }, () => new THREE.Vector3(0, 0.9, 0)),
   );
   const scratchHead = useRef(new THREE.Vector3());
   const scratchTan = useRef(new THREE.Vector3());
+  const scratchTargetSide = useRef(new THREE.Vector3());
   const scratchSide = useRef(new THREE.Vector3());
   const scratchPrevSide = useRef(new THREE.Vector3(1, 0, 0));
   const scratchView = useRef(new THREE.Vector3());
@@ -182,19 +394,19 @@ export function RibbonTrail({
 
   const { geometry, material, colorMap, alphaMap } = useMemo(() => {
     const geom = new THREE.BufferGeometry();
-    const vertexCount = TRAIL_SEGMENTS * 2;
+    const vertexCount = RENDER_SEGMENTS * 2;
     const positions = new Float32Array(vertexCount * 3);
     const uvs = new Float32Array(vertexCount * 2);
     const indices: number[] = [];
 
-    for (let i = 0; i < TRAIL_SEGMENTS; i++) {
-      const frac = i / (TRAIL_SEGMENTS - 1);
+    for (let i = 0; i < RENDER_SEGMENTS; i++) {
+      const frac = i / (RENDER_SEGMENTS - 1);
       for (let s = 0; s < 2; s++) {
         const uvIdx = (i * 2 + s) * 2;
         uvs[uvIdx] = s;
         uvs[uvIdx + 1] = frac;
       }
-      if (i < TRAIL_SEGMENTS - 1) {
+      if (i < RENDER_SEGMENTS - 1) {
         const a = i * 2;
         const b = a + 1;
         const d = a + 2;
@@ -241,81 +453,28 @@ export function RibbonTrail({
     const anchor = anchorRef.current;
     if (!visible || !mesh || !anchor) return;
 
-    const dt = Math.min(Math.max(delta, 1 / 240), 0.04);
-    const dtSq = dt * dt;
     const elapsed = state.clock.elapsedTime;
     const pts = pointsRef.current;
     const prevPts = prevPointsRef.current;
     const head = scratchHead.current;
     anchor.getWorldPosition(head);
 
-    const resetDrape = () => {
-      const outSign = head.x >= 0 ? 1 : -1;
-      for (let i = 0; i < TRAIL_SEGMENTS; i++) {
-        const frac = i / (TRAIL_SEGMENTS - 1);
-        const y = Math.max(0.03, head.y - i * SEGMENT_REST_LEN * 0.84);
-        // Poetic S-curve outward silk billow (never two stiff vertical icicles!)
-        const sweepX = outSign * (0.14 * Math.pow(frac, 1.15) + 0.055 * Math.sin(frac * Math.PI * 1.4));
-        const z = head.z - i * SEGMENT_REST_LEN * 0.24 + Math.sin(frac * Math.PI) * 0.03;
-        pts[i].set(head.x + sweepX, y, z);
-        prevPts[i].set(head.x + sweepX, y, z);
-      }
-      initializedRef.current = true;
-    };
+    initializedRef.current = stepWaterSleeveSimulation(
+      pts,
+      prevPts,
+      head,
+      delta,
+      elapsed,
+      initializedRef.current,
+    );
 
-    // Reset gracefully on first frame or large anchor teleport (seek / mirror / loop wrap)
-    if (!initializedRef.current || head.distanceToSquared(pts[0]) > 0.14) {
-      resetDrape();
-    } else {
-      // Pin wrist anchor
-      pts[0].copy(head);
-      prevPts[0].copy(head);
-
-      // Verlet integration with silky air drag, soft gravity, and poetic studio breeze wave
-      const damping = Math.pow(0.87, dt * 60);
-      for (let i = 1; i < TRAIL_SEGMENTS; i++) {
-        const frac = i / (TRAIL_SEGMENTS - 1);
-        const cur = pts[i];
-        const prev = prevPts[i];
-
-        const vx = (cur.x - prev.x) * damping;
-        const vy = (cur.y - prev.y) * damping;
-        const vz = (cur.z - prev.z) * damping;
-
-        prev.copy(cur);
-
-        // Soft silk gravity + billowing breeze (drapes cleanly downward even when wrists are poised)
-        const flutterX = Math.sin(elapsed * 2.5 - i * 0.34) * 0.42 * frac;
-        const flutterZ = Math.cos(elapsed * 2.0 - i * 0.3) * 0.32 * frac - 0.14 * frac;
-        cur.x += vx + flutterX * dtSq;
-        cur.y += vy - 1.85 * dtSq;
-        cur.z += vz + flutterZ * dtSq;
-      }
-
-      // Three-pass inextensible silk distance constraint (preserves full billowing sleeve at all speeds!)
-      for (let iter = 0; iter < 3; iter++) {
-        pts[0].copy(head);
-        for (let i = 1; i < TRAIL_SEGMENTS; i++) {
-          const a = pts[i - 1];
-          const b = pts[i];
-          const dx = b.x - a.x;
-          const dy = b.y - a.y;
-          const dz = b.z - a.z;
-          const d = Math.hypot(dx, dy, dz);
-          if (d > 1e-5) {
-            const scale = SEGMENT_REST_LEN / d;
-            b.set(a.x + dx * scale, a.y + dy * scale, a.z + dz * scale);
-          } else {
-            b.set(a.x, a.y - SEGMENT_REST_LEN, a.z - 0.005);
-          }
-          if (b.y < 0.025) b.y = 0.025;
-        }
-      }
-    }
+    const smoothPts = smoothPointsRef.current;
+    upsampleWaterSleeveCurve(pts, ctrlPointsRef.current, tmpCtrlRef.current, smoothPts);
 
     const posAttr = geometry.getAttribute('position') as THREE.BufferAttribute;
     const arr = posAttr.array as Float32Array;
     const tan = scratchTan.current;
+    const targetSide = scratchTargetSide.current;
     const side = scratchSide.current;
     const prevSide = scratchPrevSide.current;
     const viewDir = scratchView.current;
@@ -323,10 +482,10 @@ export function RibbonTrail({
     const up = scratchUp.current;
     const camPos = state.camera.position;
 
-    for (let i = 0; i < TRAIL_SEGMENTS; i++) {
-      const p = pts[i];
-      const prev = pts[Math.max(0, i - 1)];
-      const next = pts[Math.min(TRAIL_SEGMENTS - 1, i + 1)];
+    for (let i = 0; i < RENDER_SEGMENTS; i++) {
+      const p = smoothPts[i];
+      const prev = smoothPts[Math.max(0, i - 1)];
+      const next = smoothPts[Math.min(RENDER_SEGMENTS - 1, i + 1)];
       tan.subVectors(next, prev);
       if (tan.lengthSq() < 1e-6) {
         tan.set(0, -1, 0);
@@ -334,37 +493,46 @@ export function RibbonTrail({
         tan.normalize();
       }
 
-      // Camera-facing silk ribbon axis (tan x viewDir): eliminates BOTH edge-on vanishing during horizontal
-      // sweeps (sy-yunshou!) AND the 90-degree flip discontinuity at |tan.y| = 0.86!
+      // Smooth parallel-transported camera-facing silk frame (eliminates origami fold creases & edge-on vanishing!)
       viewDir.subVectors(camPos, p);
       if (viewDir.lengthSq() < 1e-5) {
         viewDir.set(0, 0, 1);
       } else {
         viewDir.normalize();
       }
-      side.crossVectors(tan, viewDir);
-      if (side.lengthSq() < 1e-4) {
-        side.crossVectors(tan, up);
-        if (side.lengthSq() < 1e-4) side.set(1, 0, 0);
+      targetSide.crossVectors(tan, viewDir);
+      if (targetSide.lengthSq() < 1e-4) {
+        targetSide.crossVectors(tan, up);
+        if (targetSide.lengthSq() < 1e-4) targetSide.set(1, 0, 0);
       }
-      side.normalize();
+      targetSide.normalize();
 
-      // Gentle 3D undulating silk twist (±18 deg) so ribbon catches spatial depth without ever going edge-on
-      const frac = i / (TRAIL_SEGMENTS - 1);
-      const rollSin = Math.sin(elapsed * 2.1 - frac * 4.2) * 0.32 * frac;
-      altSide.crossVectors(tan, side).normalize();
-      side.addScaledVector(altSide, rollSin).normalize();
+      if (i > 0 && targetSide.dot(prevSide) < 0) {
+        targetSide.negate();
+      }
 
-      if (i > 0 && side.dot(prevSide) < 0) {
-        side.negate();
+      if (i === 0) {
+        side.copy(targetSide);
+      } else {
+        side.copy(prevSide).lerp(targetSide, 0.38);
+        // Keep ribbon cross-axis strictly orthogonal to local silk tangent
+        side.addScaledVector(tan, -side.dot(tan));
+        if (side.lengthSq() < 1e-5) side.copy(targetSide);
+        else side.normalize();
       }
       prevSide.copy(side);
 
-      // Graceful flared classical water-sleeve bell profile (narrow at wrist cuff, blossoming broadly through body!)
+      // Whisper-gentle non-folding 3D silk undulation (±6 deg) for spatial softness with zero quad overlap
+      const frac = i / (RENDER_SEGMENTS - 1);
+      const rollSin = Math.sin(elapsed * 1.9 - frac * 3.4) * 0.11 * frac;
+      altSide.crossVectors(tan, side).normalize();
+      side.addScaledVector(altSide, rollSin).normalize();
+
+      // Graceful flared classical water-sleeve bell profile (narrow at wrist cuff, blossoming smoothly through body!)
       const halfW =
         RIBBON_HALF_WIDTH *
-        (0.42 + 0.94 * Math.sin(frac * Math.PI * 0.78)) *
-        (1 - Math.pow(frac, 2.2) * 0.42);
+        (0.36 + 0.96 * Math.sin(frac * Math.PI * 0.8)) *
+        (1 - Math.pow(frac, 2.3) * 0.44);
 
       const baseIdx = i * 6;
       arr[baseIdx] = p.x - side.x * halfW;
