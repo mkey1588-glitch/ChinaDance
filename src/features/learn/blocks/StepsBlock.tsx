@@ -4,6 +4,7 @@ import type { Block } from '@/core/types';
 import { getMotion } from '@/content/motions';
 import { PoseFigure } from '@/features/motion3d';
 import { Badge, Card, cn } from '@/components/ui';
+import { InlineRichText } from '../components/InlineRichText';
 
 type StepsBlockData = Extract<Block, { type: 'steps' }>;
 
@@ -67,7 +68,7 @@ export function StepsBlock({
                     )}
                   </div>
                   <p className="mt-1.5 text-sm leading-relaxed text-ink-muted">
-                    {step.detail}
+                    <InlineRichText text={step.detail} />
                   </p>
                   {step.motionId && (
                     <div className="mt-2.5">

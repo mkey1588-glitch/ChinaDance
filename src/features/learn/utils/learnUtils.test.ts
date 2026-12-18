@@ -1,8 +1,17 @@
+import { createElement } from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
 import type { Course, Lesson } from '@/core/types';
+import { courses } from '@/content';
 import { getPinyinInitial, normalizePinyin } from './pinyinIndex';
 import { getBeatsPerBar, isCompoundMeter } from './beatAudio';
 import { collectLessonMotionRefs, getCourseLessonsFlat, getCourseStats } from './motionRefs';
+import {
+  CJK_BOLD_SENTINEL,
+  preprocessCjkBold,
+} from './remarkCjkStrong';
+import { LessonMarkdown } from '../components/LessonMarkdown';
+import { InlineRichText } from '../components/InlineRichText';
 
 describe('pinyinIndex', () => {
   it('extracts uppercase initial from tone-marked pinyin', () => {
@@ -115,5 +124,99 @@ describe('motionRefs and course stats', () => {
     expect(statsHalf.completedCount).toBe(1);
     expect(statsHalf.percent).toBe(50);
     expect(statsHalf.nextUnfinished?.lesson.id).toBe('test-l2');
+  });
+});
+
+describe('remarkCjkStrong & LessonMarkdown (APP-04)', () => {
+  it('converts CJK-adjacent bold with quotes/brackets into <strong> without touching code', () => {
+    const md = [
+      '创立了**“中国古典舞身韵”**学科体系，鲜明体现**“拧、倾、圆、曲”**——并保留 `**not-bold**` 代码。',
+      '',
+      '交叉内嵌代码**（`pos-dingzi`）**测试与普通**加粗**。',
+    ].join('\n');
+
+    const html = renderToStaticMarkup(createElement(LessonMarkdown, { content: md }));
+    expect(html).toContain('<strong class="font-semibold text-ink">“中国古典舞身韵”</strong>');
+    expect(html).toContain('<strong class="font-semibold text-ink">“拧、倾、圆、曲”</strong>');
+    expect(html).toContain('**not-bold**');
+    expect(html).toContain('pos-dingzi');
+
+    // Strip <code>...</code> content and verify zero stray `**` or sentinel remain
+    const withoutCode = html.replace(/<code\b[^>]*>[\s\S]*?<\/code>/g, '');
+    expect(withoutCode).not.toContain('**');
+    expect(html).not.toContain(CJK_BOLD_SENTINEL);
+    expect(html).toContain('学科体系，鲜明体现');
+    expect(html).not.toContain('<strong class="font-semibold text-ink">学科体系，鲜明体现</strong>');
+  });
+
+  it('preserves fenced code blocks and unmatched literal ** safely', () => {
+    const md = [
+      '单个未闭合**标记保持原样',
+      '',
+      '```md',
+      '代码块内**“不转换”**保持原样',
+      '```',
+    ].join('\n');
+    const pre = preprocessCjkBold(md);
+    expect(pre).toBe(md);
+    const html = renderToStaticMarkup(createElement(LessonMarkdown, { content: md }));
+    expect(html).toContain('单个未闭合**标记保持原样');
+    expect(html).toContain('代码块内**“不转换”**保持原样');
+    expect(html).not.toContain(CJK_BOLD_SENTINEL);
+  });
+
+  it('renders InlineRichText bold and code spans cleanly', () => {
+    const html = renderToStaticMarkup(
+      createElement(InlineRichText, {
+        text: '牢记**“胯右肋左头回右”**口诀与 `pos-tabu` 站位',
+      }),
+    );
+    expect(html).toContain('<strong class="font-semibold text-ink">“胯右肋左头回右”</strong>');
+    expect(html).toContain('pos-tabu');
+    expect(html).not.toContain('**');
+  });
+
+  it('leaves zero unparsed ** across all real curriculum lessons', () => {
+    const offenders: string[] = [];
+
+    for (const course of courses) {
+      for (const unit of course.units) {
+        for (const lesson of unit.lessons) {
+          for (const block of lesson.blocks) {
+            const checkMd = (md: string, tag: string) => {
+              if (!md.includes('**')) return;
+              const html = renderToStaticMarkup(createElement(LessonMarkdown, { content: md }));
+              const withoutCode = html.replace(/<code\b[^>]*>[\s\S]*?<\/code>/g, '');
+              if (withoutCode.includes('**') || html.includes(CJK_BOLD_SENTINEL)) {
+                offenders.push(`${lesson.id}:${tag}`);
+              }
+            };
+
+            if (block.type === 'text' || block.type === 'tip' || block.type === 'warning') {
+              checkMd(block.md, block.type);
+            } else if (block.type === 'compare') {
+              checkMd(block.left.md, 'compare.left');
+              checkMd(block.right.md, 'compare.right');
+            } else if (block.type === 'common-errors') {
+              for (const item of block.items) {
+                const html =
+                  renderToStaticMarkup(createElement(InlineRichText, { text: item.error })) +
+                  renderToStaticMarkup(createElement(InlineRichText, { text: item.fix }));
+                if (html.includes('**')) offenders.push(`${lesson.id}:common-errors`);
+              }
+            } else if (block.type === 'steps') {
+              for (const step of block.steps) {
+                const html = renderToStaticMarkup(
+                  createElement(InlineRichText, { text: step.detail }),
+                );
+                if (html.includes('**')) offenders.push(`${lesson.id}:steps`);
+              }
+            }
+          }
+        }
+      }
+    }
+
+    expect(offenders).toEqual([]);
   });
 });

@@ -2,6 +2,7 @@ import type { ReactElement } from 'react';
 import { CheckCircle2, ShieldAlert, XCircle } from 'lucide-react';
 import type { Block } from '@/core/types';
 import { Card } from '@/components/ui';
+import { InlineRichText } from '../components/InlineRichText';
 
 type CommonErrorsBlockData = Extract<Block, { type: 'common-errors' }>;
 
@@ -29,7 +30,9 @@ export function CommonErrorsBlock({ block }: { block: CommonErrorsBlockData }): 
                 <div className="text-xs font-semibold tracking-wider text-vermilion">
                   常见错误 {block.items.length > 1 ? `#${idx + 1}` : ''}
                 </div>
-                <p className="mt-1 text-sm leading-relaxed text-ink/90">{item.error}</p>
+                <p className="mt-1 text-sm leading-relaxed text-ink/90">
+                  <InlineRichText text={item.error} />
+                </p>
               </div>
             </div>
 
@@ -39,7 +42,9 @@ export function CommonErrorsBlock({ block }: { block: CommonErrorsBlockData }): 
                 <div className="text-xs font-semibold tracking-wider text-jade">
                   纠正要领
                 </div>
-                <p className="mt-1 text-sm leading-relaxed text-ink/90">{item.fix}</p>
+                <p className="mt-1 text-sm leading-relaxed text-ink/90">
+                  <InlineRichText text={item.fix} />
+                </p>
               </div>
             </div>
           </div>

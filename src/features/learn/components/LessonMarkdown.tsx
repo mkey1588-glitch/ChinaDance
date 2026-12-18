@@ -1,7 +1,8 @@
-import type { ReactElement } from 'react';
+import { useMemo, type ReactElement } from 'react';
 import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import { cn } from '@/components/ui';
+import { preprocessCjkBold, remarkStripCjkBoldSentinel } from '../utils/remarkCjkStrong';
 
 export interface LessonMarkdownProps {
   content: string;
@@ -14,6 +15,8 @@ export function LessonMarkdown({
   className,
   compact = false,
 }: LessonMarkdownProps): ReactElement {
+  const prepared = useMemo(() => preprocessCjkBold(content), [content]);
+
   return (
     <div
       className={cn(
@@ -23,7 +26,7 @@ export function LessonMarkdown({
       )}
     >
       <ReactMarkdown
-        remarkPlugins={[remarkGfm]}
+        remarkPlugins={[remarkGfm, remarkStripCjkBoldSentinel]}
         components={{
           h1: ({ children }) => (
             <h2 className="mt-5 mb-2.5 font-serif text-xl font-semibold tracking-wide text-ink first:mt-0">
@@ -113,7 +116,7 @@ export function LessonMarkdown({
           ),
         }}
       >
-        {content}
+        {prepared}
       </ReactMarkdown>
     </div>
   );
