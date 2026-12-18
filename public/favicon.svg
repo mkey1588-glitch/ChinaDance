@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" fill="none">
+  <rect width="64" height="64" rx="14" fill="#C8102E"/>
+  <rect x="5" y="5" width="54" height="54" rx="10" stroke="#F7F3EB" stroke-opacity="0.45" stroke-width="1.5"/>
+  <text x="32" y="43" text-anchor="middle" fill="#FFFDF8" font-family="'Noto Serif SC','Songti SC',serif" font-size="34" font-weight="700">舞</text>
+</svg>

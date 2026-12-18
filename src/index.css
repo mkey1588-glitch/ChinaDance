@@ -1,0 +1,127 @@
+@import "tailwindcss";
+
+@custom-variant dark (&:where(.dark, .dark *));
+
+@theme {
+  --font-serif: "Noto Serif SC", "Songti SC", "STSong", "Source Han Serif SC", Georgia, serif;
+  --font-sans: -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Noto Sans SC", system-ui, sans-serif;
+
+  /* Brand & semantic tokens mapped to CSS variables for light/dark themes */
+  --color-paper: var(--wy-paper);
+  --color-paper-elevated: var(--wy-paper-elevated);
+  --color-paper-subtle: var(--wy-paper-subtle);
+  --color-ink: var(--wy-ink);
+  --color-ink-muted: var(--wy-ink-muted);
+  --color-ink-faint: var(--wy-ink-faint);
+  --color-border: var(--wy-border);
+
+  --color-vermilion: var(--wy-vermilion);
+  --color-vermilion-soft: var(--wy-vermilion-soft);
+  --color-indigo: var(--wy-indigo);
+  --color-indigo-soft: var(--wy-indigo-soft);
+  --color-gold: var(--wy-gold);
+  --color-gold-soft: var(--wy-gold-soft);
+  --color-jade: var(--wy-jade);
+  --color-jade-soft: var(--wy-jade-soft);
+}
+
+:root {
+  color-scheme: light;
+  /* 宣纸 / Ink-wash light palette */
+  --wy-paper: #F7F3EB;
+  --wy-paper-elevated: #FFFDF8;
+  --wy-paper-subtle: #EFE9DC;
+  --wy-ink: #1F1F1F;
+  --wy-ink-muted: #5C574F;
+  --wy-ink-faint: #8C857A;
+  --wy-border: rgba(31, 31, 31, 0.1);
+
+  /* 朱红 / 黛青 / 赤金 / 竹青 */
+  --wy-vermilion: #C8102E;
+  --wy-vermilion-soft: rgba(200, 16, 46, 0.1);
+  --wy-indigo: #2F4F5F;
+  --wy-indigo-soft: rgba(47, 79, 95, 0.11);
+  --wy-gold: #B08A44;
+  --wy-gold-soft: rgba(176, 138, 68, 0.14);
+  --wy-jade: #3F7A68;
+  --wy-jade-soft: rgba(63, 122, 104, 0.12);
+}
+
+.dark {
+  color-scheme: dark;
+  /* 宿墨 / Night ink-wash palette */
+  --wy-paper: #141311;
+  --wy-paper-elevated: #1D1B18;
+  --wy-paper-subtle: #272420;
+  --wy-ink: #F2ECE1;
+  --wy-ink-muted: #B6AEA1;
+  --wy-ink-faint: #847C70;
+  --wy-border: rgba(242, 236, 225, 0.11);
+
+  --wy-vermilion: #E5485D;
+  --wy-vermilion-soft: rgba(229, 72, 93, 0.16);
+  --wy-indigo: #6FA1B8;
+  --wy-indigo-soft: rgba(111, 161, 184, 0.16);
+  --wy-gold: #D4AE62;
+  --wy-gold-soft: rgba(212, 174, 98, 0.18);
+  --wy-jade: #68B09A;
+  --wy-jade-soft: rgba(104, 176, 154, 0.16);
+}
+
+html,
+body {
+  min-height: 100%;
+  background-color: var(--wy-paper);
+  color: var(--wy-ink);
+  font-family: var(--font-sans);
+  overflow-x: clip;
+  -webkit-tap-highlight-color: transparent;
+}
+
+/* Subtle xuan-paper ambient wash */
+body {
+  background-image:
+    radial-gradient(ellipse 80% 50% at 88% -8%, rgba(47, 79, 95, 0.06), transparent 65%),
+    radial-gradient(ellipse 65% 45% at 10% 105%, rgba(176, 138, 68, 0.06), transparent 60%);
+  background-attachment: fixed;
+}
+
+.dark body {
+  background-image:
+    radial-gradient(ellipse 80% 50% at 88% -8%, rgba(111, 161, 184, 0.08), transparent 65%),
+    radial-gradient(ellipse 65% 45% at 10% 105%, rgba(212, 174, 98, 0.06), transparent 60%);
+}
+
+/* Safe-area utilities for notched iOS / PWA viewports */
+.pb-safe {
+  padding-bottom: env(safe-area-inset-bottom, 0px);
+}
+.pt-safe {
+  padding-top: env(safe-area-inset-top, 0px);
+}
+
+/* Focus ring consistent with vermilion stamp aesthetic */
+:focus-visible {
+  outline: 2px solid var(--wy-vermilion);
+  outline-offset: 2px;
+}
+
+/* Ink seal stamp helper */
+.wy-seal {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: 1.5px solid var(--wy-vermilion);
+  color: var(--wy-vermilion);
+  font-family: var(--font-serif);
+  letter-spacing: 0.08em;
+}
+
+/* Hide scrollbars cleanly for horizontal pill tabs */
+.no-scrollbar {
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
