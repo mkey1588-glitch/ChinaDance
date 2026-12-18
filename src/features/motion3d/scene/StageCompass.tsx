@@ -7,6 +7,49 @@ export interface StageCompassProps {
   isDark: boolean;
 }
 
+function createStageFloorTexture(isDark: boolean): THREE.CanvasTexture | null {
+  if (typeof document === 'undefined') return null;
+  const size = 512;
+  const canvas = document.createElement('canvas');
+  canvas.width = size;
+  canvas.height = size;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return null;
+
+  const cx = size / 2;
+  const cy = size / 2;
+
+  // Warm sunlit dance studio 宣纸 / pale maple gradient
+  const grad = ctx.createRadialGradient(cx, cy, size * 0.04, cx, cy, size * 0.5);
+  if (isDark) {
+    grad.addColorStop(0, '#2B2723');
+    grad.addColorStop(0.68, '#221F1B');
+    grad.addColorStop(1, '#191714');
+  } else {
+    grad.addColorStop(0, '#F5EFE3');
+    grad.addColorStop(0.68, '#EAE1D0');
+    grad.addColorStop(1, '#DDD2BE');
+  }
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, size, size);
+
+  // Subtle horizontal dance-studio wood grain lines
+  ctx.strokeStyle = isDark ? 'rgba(255, 245, 230, 0.03)' : 'rgba(138, 118, 92, 0.055)';
+  ctx.lineWidth = 1;
+  for (let y = 16; y < size; y += 22) {
+    ctx.beginPath();
+    ctx.moveTo(0, y);
+    ctx.lineTo(size, y);
+    ctx.stroke();
+  }
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = 4;
+  tex.needsUpdate = true;
+  return tex;
+}
+
 function createCompassTexture(isDark: boolean): THREE.CanvasTexture | null {
   if (typeof document === 'undefined') return null;
   const size = 1024;
@@ -23,30 +66,24 @@ function createCompassTexture(isDark: boolean): THREE.CanvasTexture | null {
 
   ctx.clearRect(0, 0, size, size);
 
-  const ink = isDark ? 'rgba(235, 228, 215, 0.65)' : 'rgba(35, 38, 43, 0.52)';
-  const inkSoft = isDark ? 'rgba(235, 228, 215, 0.24)' : 'rgba(35, 38, 43, 0.2)';
+  const ink = isDark ? 'rgba(235, 228, 215, 0.56)' : 'rgba(35, 38, 43, 0.44)';
+  const inkSoft = isDark ? 'rgba(235, 228, 215, 0.2)' : 'rgba(35, 38, 43, 0.16)';
   const vermilion = isDark ? '#E5485D' : '#C8102E';
 
-  // Outer compass ring
   ctx.strokeStyle = ink;
-  ctx.lineWidth = 3;
+  ctx.lineWidth = 2.5;
   ctx.beginPath();
   ctx.arc(cx, cy, outerR, 0, Math.PI * 2);
   ctx.stroke();
 
-  // Inner reference ring
   ctx.strokeStyle = inkSoft;
-  ctx.lineWidth = 2;
+  ctx.lineWidth = 1.8;
   ctx.setLineDash([8, 10]);
   ctx.beginPath();
   ctx.arc(cx, cy, innerR, 0, Math.PI * 2);
   ctx.stroke();
   ctx.setLineDash([]);
 
-  // Draw 8 BDA direction lines & labels
-  // Note: PlaneGeometry rotated -Math.PI/2 around X maps:
-  //   plane local +X -> world +X (avatar left, 7点)
-  //   plane local -Y (canvas +Y down) -> world +Z (avatar front, 1点)!
   for (const dp of DIRECTION_POINTS) {
     const [dx, dz] = dp.xz;
     const isFront = dp.point === 1;
@@ -54,25 +91,23 @@ function createCompassTexture(isDark: boolean): THREE.CanvasTexture | null {
     const r1 = outerR;
 
     ctx.strokeStyle = isFront ? vermilion : dp.cardinal ? ink : inkSoft;
-    ctx.lineWidth = isFront ? 5 : dp.cardinal ? 2.5 : 1.8;
+    ctx.lineWidth = isFront ? 4.5 : dp.cardinal ? 2.2 : 1.6;
     ctx.beginPath();
     ctx.moveTo(cx + dx * r0, cy + dz * r0);
     ctx.lineTo(cx + dx * r1, cy + dz * r1);
     ctx.stroke();
 
-    // Front direction arrowhead pointing to 1点
     if (isFront) {
       const tipY = cy + (outerR + 22);
       ctx.fillStyle = vermilion;
       ctx.beginPath();
       ctx.moveTo(cx, tipY);
-      ctx.lineTo(cx - 12, tipY - 22);
-      ctx.lineTo(cx + 12, tipY - 22);
+      ctx.lineTo(cx - 11, tipY - 20);
+      ctx.lineTo(cx + 11, tipY - 20);
       ctx.closePath();
       ctx.fill();
     }
 
-    // Badge background circle
     const labelR = outerR + 62;
     const lx = cx + dx * labelR;
     const ly = cy + dz * labelR;
@@ -80,18 +115,17 @@ function createCompassTexture(isDark: boolean): THREE.CanvasTexture | null {
     ctx.fillStyle = isFront
       ? isDark
         ? 'rgba(229, 72, 93, 0.22)'
-        : 'rgba(200, 16, 46, 0.12)'
+        : 'rgba(200, 16, 46, 0.11)'
       : isDark
         ? 'rgba(38, 35, 31, 0.85)'
-        : 'rgba(255, 252, 245, 0.88)';
+        : 'rgba(255, 252, 245, 0.9)';
     ctx.strokeStyle = isFront ? vermilion : ink;
-    ctx.lineWidth = isFront ? 3 : 1.5;
+    ctx.lineWidth = isFront ? 2.5 : 1.4;
     ctx.beginPath();
     ctx.arc(lx, ly, dp.cardinal ? 38 : 31, 0, Math.PI * 2);
     ctx.fill();
     ctx.stroke();
 
-    // Point label (1点..8点)
     ctx.fillStyle = isFront
       ? vermilion
       : isDark
@@ -120,36 +154,39 @@ function createCompassTexture(isDark: boolean): THREE.CanvasTexture | null {
 }
 
 /**
- * Ink-wash dance studio floor mat + toggleable Beijing Dance Academy 8 方位点 compass.
+ * Sunlit Chinese dance studio floor mat + toggleable Beijing Dance Academy 8 方位点 compass.
  */
 export function StageCompass({ showCompass, isDark }: StageCompassProps): ReactElement {
   const { floorGeo, ringGeo, compassGeo } = useMemo(() => {
     return {
-      floorGeo: new THREE.CircleGeometry(1.48, 48),
-      ringGeo: new THREE.RingGeometry(1.45, 1.485, 64),
-      compassGeo: new THREE.PlaneGeometry(2.72, 2.72),
+      floorGeo: new THREE.CircleGeometry(1.56, 64),
+      ringGeo: new THREE.RingGeometry(1.525, 1.56, 64),
+      compassGeo: new THREE.PlaneGeometry(2.74, 2.74),
     };
   }, []);
 
-  const { floorMat, ringMat, compassMat, compassTex } = useMemo(() => {
+  const { floorMat, ringMat, compassMat, floorTex, compassTex } = useMemo(() => {
+    const fTex = createStageFloorTexture(isDark);
     const fMat = new THREE.MeshStandardMaterial({
-      color: isDark ? '#211F1C' : '#EFE9DC',
-      roughness: 0.94,
+      map: fTex ?? undefined,
+      color: '#FFFFFF',
+      roughness: 0.86,
       metalness: 0.02,
+      envMapIntensity: 0.35,
     });
 
     const rMat = new THREE.MeshBasicMaterial({
-      color: isDark ? '#433E37' : '#C8BFA9',
+      color: isDark ? '#4B443B' : '#C9BFA9',
       transparent: true,
-      opacity: 0.6,
+      opacity: 0.55,
       side: THREE.DoubleSide,
     });
 
-    const tex = createCompassTexture(isDark);
+    const cTex = createCompassTexture(isDark);
     const cMat = new THREE.MeshBasicMaterial({
-      map: tex ?? undefined,
+      map: cTex ?? undefined,
       transparent: true,
-      opacity: 0.96,
+      opacity: 0.94,
       depthWrite: false,
     });
 
@@ -157,7 +194,8 @@ export function StageCompass({ showCompass, isDark }: StageCompassProps): ReactE
       floorMat: fMat,
       ringMat: rMat,
       compassMat: cMat,
-      compassTex: tex,
+      floorTex: fTex,
+      compassTex: cTex,
     };
   }, [isDark]);
 
@@ -174,13 +212,13 @@ export function StageCompass({ showCompass, isDark }: StageCompassProps): ReactE
       floorMat.dispose();
       ringMat.dispose();
       compassMat.dispose();
+      floorTex?.dispose();
       compassTex?.dispose();
     };
-  }, [floorMat, ringMat, compassMat, compassTex]);
+  }, [floorMat, ringMat, compassMat, floorTex, compassTex]);
 
   return (
     <group>
-      {/* Subtle circular studio mat */}
       <mesh
         geometry={floorGeo}
         material={floorMat}
@@ -195,7 +233,6 @@ export function StageCompass({ showCompass, isDark }: StageCompassProps): ReactE
         position={[0, 0.001, 0]}
       />
 
-      {/* Toggleable BDA 8 方位点 compass */}
       {showCompass && (
         <mesh
           geometry={compassGeo}
