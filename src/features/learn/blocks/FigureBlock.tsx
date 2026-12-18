@@ -11,7 +11,7 @@ type FigureBlockData = Extract<Block, { type: 'figure' }>;
 export interface FigureBlockProps {
   block: FigureBlockData;
   isActiveMotion: boolean;
-  onActivateMotion: (motionId: string) => void;
+  onActivateMotion: (motionId: string, t?: number) => void;
 }
 
 export function FigureBlock({
@@ -63,7 +63,7 @@ export function FigureBlock({
               variant={isActiveMotion ? 'subtle' : 'outline'}
               size="sm"
               leftIcon={<Box className="h-3.5 w-3.5" />}
-              onClick={() => onActivateMotion(block.motionId)}
+              onClick={() => onActivateMotion(block.motionId, block.t)}
               className="min-h-11 px-3.5"
             >
               {isActiveMotion ? '当前 3D 示范中' : '在 3D 视图查看'}

@@ -119,6 +119,7 @@ export function VideoBlock({
               <div className="space-y-2.5">
                 <LazyMotionPlayer
                   motionId={fallbackId}
+                  showExpandLink={false}
                   compact
                   className="min-h-[260px]"
                 />

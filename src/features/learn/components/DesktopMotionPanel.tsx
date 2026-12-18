@@ -11,6 +11,7 @@ import { LazyMotionPlayer } from './LazyMotionPlayer';
 export interface ActiveMotionSelection {
   motionId: string;
   view?: 'front' | 'side' | 'back' | 'top';
+  t?: number;
   requestKey: number;
 }
 
@@ -85,9 +86,11 @@ export function DesktopMotionPanel({
         {/* 3D Player Canvas */}
         <div className="p-3">
           <LazyMotionPlayer
-            key={`${active.motionId}:${view}:${active.requestKey}`}
+            key={`${active.motionId}:${view}:${active.t ?? 'start'}:${active.requestKey}`}
             motionId={active.motionId}
             initialView={view}
+            initialTime={active.t}
+            showExpandLink={false}
             compact
             className="min-h-[320px]"
           />

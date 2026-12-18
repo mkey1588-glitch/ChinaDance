@@ -20,7 +20,11 @@ export interface BlockRendererProps {
   lessonId: string;
   activeMotionId?: string;
   activeMobileInlineBlockId: string | null;
-  onActivateMotion: (motionId: string, view?: 'front' | 'side' | 'back' | 'top') => void;
+  onActivateMotion: (
+    motionId: string,
+    view?: 'front' | 'side' | 'back' | 'top',
+    t?: number,
+  ) => void;
   onToggleMobileInline: (
     blockId: string,
     motionId: string,
@@ -52,7 +56,7 @@ export function BlockRenderer({
         <FigureBlock
           block={block}
           isActiveMotion={activeMotionId === block.motionId}
-          onActivateMotion={(id) => onActivateMotion(id)}
+          onActivateMotion={(id, t) => onActivateMotion(id, undefined, t)}
         />
       );
     case 'model3d':
@@ -84,7 +88,7 @@ export function BlockRenderer({
         <StepsBlock
           block={block}
           activeMotionId={activeMotionId}
-          onActivateMotion={(id) => onActivateMotion(id)}
+          onActivateMotion={(id, t) => onActivateMotion(id, undefined, t)}
         />
       );
     case 'common-errors':

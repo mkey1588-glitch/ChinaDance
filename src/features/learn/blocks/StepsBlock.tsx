@@ -10,7 +10,7 @@ type StepsBlockData = Extract<Block, { type: 'steps' }>;
 export interface StepsBlockProps {
   block: StepsBlockData;
   activeMotionId?: string;
-  onActivateMotion: (motionId: string) => void;
+  onActivateMotion: (motionId: string, t?: number) => void;
 }
 
 export function StepsBlock({
@@ -73,7 +73,7 @@ export function StepsBlock({
                     <div className="mt-2.5">
                       <button
                         type="button"
-                        onClick={() => onActivateMotion(step.motionId!)}
+                        onClick={() => onActivateMotion(step.motionId!, step.t)}
                         className={cn(
                           'inline-flex min-h-11 items-center gap-1.5 rounded-lg border px-3 text-xs font-medium transition-colors cursor-pointer',
                           isStepActive
@@ -97,7 +97,7 @@ export function StepsBlock({
               {step.motionId && (
                 <button
                   type="button"
-                  onClick={() => onActivateMotion(step.motionId!)}
+                  onClick={() => onActivateMotion(step.motionId!, step.t)}
                   aria-label={`在 3D 视图中查看 ${motion?.name ?? step.title}`}
                   className="group flex shrink-0 items-center justify-center self-center rounded-xl border border-border bg-paper-elevated p-2 transition-colors hover:border-vermilion/40 cursor-pointer sm:self-start"
                 >

@@ -120,10 +120,12 @@ export function LessonPage(): ReactElement {
   const handleActivateMotion = (
     motionId: string,
     view?: 'front' | 'side' | 'back' | 'top',
+    t?: number,
   ) => {
     setActiveMotion((prev) => ({
       motionId,
       view,
+      t,
       requestKey: (prev?.requestKey ?? 0) + 1,
     }));
 

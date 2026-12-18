@@ -91,9 +91,11 @@ export function MobileMotionDrawer({
 
             <div className="p-3">
               <LazyMotionPlayer
-                key={`mobile:${active.motionId}:${view}:${active.requestKey}`}
+                key={`mobile:${active.motionId}:${view}:${active.t ?? 'start'}:${active.requestKey}`}
                 motionId={active.motionId}
                 initialView={view}
+                initialTime={active.t}
+                showExpandLink={false}
                 compact
                 className="min-h-[260px]"
               />

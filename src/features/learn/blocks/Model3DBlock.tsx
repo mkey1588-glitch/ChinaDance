@@ -101,6 +101,7 @@ export function Model3DBlock({
             <LazyMotionPlayer
               motionId={block.motionId}
               initialView={view}
+              showExpandLink={false}
               compact
               className="min-h-[260px]"
             />
